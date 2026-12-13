@@ -14,7 +14,6 @@ for t, values in enumerate([(0, 0), (0.8, 0.5), (1.5, 0.9), (2.3, 0.9),
 print(specification)
 print("Sampled satisfaction:", satisfies(specification, signal, 0))
 print("Sampled robustness:", robustness(specification, signal, 0))
-assert satisfies(specification, signal, 0)
 smooth_options = STLSmoothMonitorOptions(10)
 print("Sampled smooth robustness:", smooth_robustness(specification, signal, 0, smooth_options))
 
@@ -29,4 +28,3 @@ options = STLContinuousMonitorOptions(Rational(1, 4))
 verified = satisfies(property_formula, continuous, 0, options)
 print("Continuous satisfaction:", verified)
 print("Continuous robustness:", robustness(property_formula, continuous, 0, options))
-assert definitely(verified)

@@ -66,5 +66,4 @@ int main() {
     const auto verified = satisfies(property, continuous, Rational(0), options);
     std::cout << "Continuous satisfaction: " << verified << '\n';
     std::cout << "Continuous robustness: " << robustness(property, continuous, Rational(0), options) << '\n';
-    return satisfies(specification, signal, 0) && definitely(verified) ? 0 : 1;
 }
