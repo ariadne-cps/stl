@@ -14,8 +14,8 @@ for t, values in enumerate([(0, 0), (0.8, 0.5), (1.5, 0.9), (2.3, 0.9),
 print(specification)
 print("Sampled satisfaction:", satisfies(specification, signal, 0))
 print("Sampled robustness:", robustness(specification, signal, 0))
-smooth_options = STLSmoothMonitorOptions(10)
-print("Sampled smooth robustness:", smooth_robustness(specification, signal, 0, smooth_options))
+smooth_semantics = STLSmoothSemantics(10)
+print("Sampled smooth robustness:", robustness(specification, signal, 0, smooth_semantics))
 
 # A separate constant family x(t) in [1,2], enclosed at all times.
 def state_box():
@@ -28,3 +28,5 @@ options = STLContinuousMonitorOptions(Rational(1, 4))
 verified = satisfies(property_formula, continuous, 0, options)
 print("Continuous satisfaction:", verified)
 print("Continuous robustness:", robustness(property_formula, continuous, 0, options))
+print("Smooth grid robustness:", robustness(property_formula, continuous, 0, smooth_semantics, options))
+print("Smoothing enclosure on grid:", smooth_robustness_enclosure(property_formula, continuous, 0, smooth_semantics, options))

@@ -49,8 +49,8 @@ int main() {
     std::cout << specification << '\n';
     std::cout << "Sampled satisfaction: " << satisfies(specification, signal, 0) << '\n';
     std::cout << "Sampled robustness: " << robustness(specification, signal, 0) << '\n';
-    const STLSmoothMonitorOptions smooth_options(Rational(10));
-    std::cout << "Sampled smooth robustness: " << smooth_robustness(specification, signal, 0, smooth_options) << '\n';
+    const STLSmoothSemantics smooth_semantics(Rational(10));
+    std::cout << "Sampled smooth robustness: " << robustness(specification, signal, 0, smooth_semantics) << '\n';
     // A separate exact trajectory x(t)=t on [0,2].
     // The interval callback encloses every state between the endpoints.
     const auto enclosure = [](const Rational& lower, const Rational& upper) {
@@ -66,4 +66,6 @@ int main() {
     const auto verified = satisfies(property, continuous, Rational(0), options);
     std::cout << "Continuous satisfaction: " << verified << '\n';
     std::cout << "Continuous robustness: " << robustness(property, continuous, Rational(0), options) << '\n';
+    std::cout << "Smooth grid robustness: " << robustness(property, continuous, Rational(0), smooth_semantics, options) << '\n';
+    std::cout << "Smoothing enclosure on grid: " << smooth_robustness_enclosure(property, continuous, Rational(0), smooth_semantics, options) << '\n';
 }

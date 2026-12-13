@@ -47,16 +47,26 @@ class Fixture : public Ariadne::Testing::ContextFixture {
             v.append(i, {FloatDPBounds(0, dp)});
         }
         const auto p = predicate(RealExpression(x) >= 0);
-        const STLSmoothMonitorOptions options(1);
+        const STLSmoothSemantics options(1);
         const auto f = F(p, {0, 2});
         const auto g = G(p, {0, 2});
         const auto reference = log(FloatDPBounds(3, dp));
-        const auto af = smooth_robustness(f, a, 0, options);
-        const auto ag = smooth_robustness(g, a, 0, options);
+        const auto af = robustness(f, a, 0, options);
+        const auto ag = robustness(g, a, 0, options);
         ARIADNE_TESTING_PROVE(std::abs(af.raw().get_d() - std::log(3.0)) < 1e-12);
         ARIADNE_TESTING_PROVE(std::abs(ag.raw().get_d() + std::log(3.0)) < 1e-12);
-        const auto vf = smooth_robustness(f, v, 0, options);
-        const auto vg = smooth_robustness(g, v, 0, options);
+        const auto cf = robustness(f, v, 0, options);
+        const auto cg = robustness(g, v, 0, options);
+        ARIADNE_TESTING_PROVE(cf.lower_raw().get_d() > 1.09);
+        ARIADNE_TESTING_PROVE(cf.upper_raw().get_d() < 1.10);
+        ARIADNE_TESTING_PROVE(cf.lower_raw() <= reference.upper_raw());
+        ARIADNE_TESTING_PROVE(cf.upper_raw() >= reference.lower_raw());
+        ARIADNE_TESTING_PROVE(cg.lower_raw().get_d() > -1.10);
+        ARIADNE_TESTING_PROVE(cg.upper_raw().get_d() < -1.09);
+        ARIADNE_TESTING_PROVE(cg.lower_raw() <= -reference.lower_raw());
+        ARIADNE_TESTING_PROVE(cg.upper_raw() >= -reference.upper_raw());
+        const auto vf = smooth_robustness_enclosure(f, v, 0, options);
+        const auto vg = smooth_robustness_enclosure(g, v, 0, options);
         // F gives [0, log(3)] and G gives [-log(3), 0], up to outward rounding.
         ARIADNE_TESTING_PROVE(vf.lower_raw() <= 0);
         ARIADNE_TESTING_PROVE(vf.lower_raw().get_d() > -1e-12);
@@ -66,8 +76,9 @@ class Fixture : public Ariadne::Testing::ContextFixture {
         ARIADNE_TESTING_PROVE(vg.lower_raw().get_d() > -1.10);
         ARIADNE_TESTING_PROVE(vg.upper_raw() >= 0);
         ARIADNE_TESTING_PROVE(vg.upper_raw().get_d() < 1e-12);
-        ARIADNE_TESTING_PROVE(smooth_robustness_trace(F(p, {0, 1}), a, options).size() == 2);
-        ARIADNE_TESTING_PROVE(smooth_robustness_trace(F(p, {0, 1}), v, options).size() == 2);
+        ARIADNE_TESTING_PROVE(robustness_trace(F(p, {0, 1}), a, options).size() == 2);
+        ARIADNE_TESTING_PROVE(robustness_trace(F(p, {0, 1}), v, options).size() == 2);
+        ARIADNE_TESTING_PROVE(smooth_robustness_enclosure_trace(F(p, {0, 1}), v, options).size() == 2);
     }
 
     void test_bounds_and_duality() {
@@ -82,32 +93,35 @@ class Fixture : public Ariadne::Testing::ContextFixture {
         const auto safe = predicate(RealExpression(x) < 3);
         const auto goal = predicate(RealExpression(x) >= 1);
         const auto f = U(safe, goal, {1, 2});
-        const STLSmoothMonitorOptions options(2);
+        const STLSmoothSemantics options(2);
         const auto hard = robustness(f, a, 0).raw();
-        const auto conventional = smooth_robustness(f, a, 0, options);
-        const auto enclosure = smooth_robustness(f, v, 0, options);
+        const auto conventional = robustness(f, a, 0, options);
+        const auto actual = robustness(f, v, 0, options);
+        ARIADNE_TESTING_PROVE(std::abs(actual.lower_raw().get_d() - conventional.raw().get_d()) < 1e-12);
+        ARIADNE_TESTING_PROVE(std::abs(actual.upper_raw().get_d() - conventional.raw().get_d()) < 1e-12);
+        const auto enclosure = smooth_robustness_enclosure(f, v, 0, options);
         ARIADNE_TESTING_PROVE(enclosure.lower_raw() < hard);
         ARIADNE_TESTING_PROVE(enclosure.upper_raw() > hard);
         ARIADNE_TESTING_PROVE(enclosure.lower_raw() <= conventional.raw());
         ARIADNE_TESTING_PROVE(enclosure.upper_raw() >= conventional.raw());
         const auto dual = R(!safe, !goal, {1, 2});
-        ARIADNE_TESTING_PROVE(std::abs(smooth_robustness(dual, a, 0, options).raw().get_d() + conventional.raw().get_d()) < 1e-12);
-        const auto released = smooth_robustness(dual, v, 0, options);
-        const auto negated = smooth_robustness(!f, v, 0, options);
+        ARIADNE_TESTING_PROVE(std::abs(robustness(dual, a, 0, options).raw().get_d() + conventional.raw().get_d()) < 1e-12);
+        const auto released = smooth_robustness_enclosure(dual, v, 0, options);
+        const auto negated = smooth_robustness_enclosure(!f, v, 0, options);
         ARIADNE_TESTING_PROVE(std::abs(released.lower_raw().get_d() + enclosure.upper_raw().get_d()) < 1e-12);
         ARIADNE_TESTING_PROVE(std::abs(released.upper_raw().get_d() + enclosure.lower_raw().get_d()) < 1e-12);
         ARIADNE_TESTING_PROVE(std::abs(negated.lower_raw().get_d() + enclosure.upper_raw().get_d()) < 1e-12);
         ARIADNE_TESTING_PROVE(std::abs(negated.upper_raw().get_d() + enclosure.lower_raw().get_d()) < 1e-12);
         const auto nested = G(F(goal, {0, 1}), {0, 1}) || (safe && goal);
         const auto nested_hard = robustness(nested, a, 0).raw();
-        const auto nested_smooth = smooth_robustness(nested, a, 0, options).raw();
-        const auto nested_bounds = smooth_robustness(nested, v, 0, options);
+        const auto nested_smooth = robustness(nested, a, 0, options).raw();
+        const auto nested_bounds = smooth_robustness_enclosure(nested, v, 0, options);
         ARIADNE_TESTING_PROVE(nested_bounds.lower_raw() <= nested_hard);
         ARIADNE_TESTING_PROVE(nested_bounds.upper_raw() >= nested_hard);
         ARIADNE_TESTING_PROVE(nested_bounds.lower_raw() <= nested_smooth);
         ARIADNE_TESTING_PROVE(nested_bounds.upper_raw() >= nested_smooth);
-        const STLSmoothMonitorOptions sharper(100);
-        ARIADNE_TESTING_PROVE(std::abs(smooth_robustness(f, a, 0, sharper).raw().get_d() - hard.get_d()) < 0.05);
+        const STLSmoothSemantics sharper(100);
+        ARIADNE_TESTING_PROVE(std::abs(robustness(f, a, 0, sharper).raw().get_d() - hard.get_d()) < 0.05);
     }
 
     void test_uncertainty_and_stability() {
@@ -116,23 +130,23 @@ class Fixture : public Ariadne::Testing::ContextFixture {
         ValidatedSTLSampledSignal v(sp);
         v.append(0, {FloatDPBounds(-1, 2, dp)});
         const auto p = predicate(RealExpression(x) >= 0);
-        const STLSmoothMonitorOptions options(1);
-        const auto enclosed = smooth_robustness(p || p, v, 0, options);
+        const STLSmoothSemantics options(1);
+        const auto enclosed = smooth_robustness_enclosure(p || p, v, 0, options);
         ARIADNE_TESTING_PROVE(enclosed.lower_raw() <= -1);
         ARIADNE_TESTING_PROVE(enclosed.upper_raw().get_d() > 2.69);
         ARIADNE_TESTING_PROVE(enclosed.upper_raw().get_d() < 2.70);
         STLSampledSignal a(sp);
         a.append(0, {FloatDPApproximation(1000, dp)});
-        const auto stable = smooth_robustness(p || !p, a, 0, STLSmoothMonitorOptions(100));
+        const auto stable = robustness(p || !p, a, 0, STLSmoothSemantics(100));
         ARIADNE_TESTING_PROVE(is_finite(stable.raw()));
         ARIADNE_TESTING_PROVE(stable.raw().get_d() > 999.9);
         a.append(2, {FloatDPApproximation(1000, dp)});
-        ARIADNE_TESTING_PROVE(is_inf(smooth_robustness(G(p, {1, 1}), a, 0).raw()));
-        ARIADNE_TESTING_PROVE(smooth_robustness(G(p, {1, 1}), a, 0).raw() > 0);
-        ARIADNE_TESTING_PROVE(smooth_robustness(F(p, {1, 1}), a, 0).raw() < 0);
-        ARIADNE_TESTING_PROVE(smooth_robustness(F(p, {0, 0}), a, 0).raw() == 1000);
-        ARIADNE_TESTING_PROVE(smooth_robustness(truth(), a, 0).raw() > 0);
-        ARIADNE_TESTING_PROVE(smooth_robustness(falsity(), a, 0).raw() < 0);
+        ARIADNE_TESTING_PROVE(is_inf(robustness(G(p, {1, 1}), a, 0, options).raw()));
+        ARIADNE_TESTING_PROVE(robustness(G(p, {1, 1}), a, 0).raw() > 0);
+        ARIADNE_TESTING_PROVE(robustness(F(p, {1, 1}), a, 0, options).raw() < 0);
+        ARIADNE_TESTING_PROVE(robustness(F(p, {0, 0}), a, 0, options).raw() == 1000);
+        ARIADNE_TESTING_PROVE(robustness(truth(), a, 0, options).raw() > 0);
+        ARIADNE_TESTING_PROVE(robustness(falsity(), a, 0, options).raw() < 0);
     }
 
     void test_continuous_grid() {
@@ -149,24 +163,27 @@ class Fixture : public Ariadne::Testing::ContextFixture {
             [enclosure](const RationalInterval&) { return enclosure(); });
         const auto p = predicate(RealExpression(x) >= 0);
         const auto f = F(p, {0, 1});
-        const STLSmoothMonitorOptions options(1);
+        const STLSmoothSemantics options(1);
         const STLContinuousMonitorOptions grid(Rational(1, 2));
-        const auto value = smooth_robustness(f, a, Rational(0), options, grid);
+        const auto value = robustness(f, a, Rational(0), options, grid);
         ARIADNE_TESTING_PROVE(std::abs(value.raw().get_d() - (1 + std::log(3.0))) < 1e-12);
-        const auto bounds = smooth_robustness(f, v, RationalInterval(Rational(0), Rational(1)), options, grid);
+        const auto actual = robustness(f, v, RationalInterval(Rational(0), Rational(1)), options, grid);
+        ARIADNE_TESTING_PROVE(std::abs(actual.lower_raw().get_d() - (1 + std::log(3.0))) < 1e-12);
+        ARIADNE_TESTING_PROVE(std::abs(actual.upper_raw().get_d() - (2 + std::log(3.0))) < 1e-12);
+        const auto bounds = smooth_robustness_enclosure(f, v, RationalInterval(Rational(0), Rational(1)), options, grid);
         ARIADNE_TESTING_PROVE(bounds.lower_raw() <= 1);
         ARIADNE_TESTING_PROVE(bounds.lower_raw().get_d() > 1 - 1e-12);
         ARIADNE_TESTING_PROVE(bounds.upper_raw().get_d() > 3.09);
         ARIADNE_TESTING_PROVE(bounds.upper_raw().get_d() < 3.10);
         Bool rejected = false;
-        try { (void)smooth_robustness(f, a, Rational(2), options, grid); } catch (const std::invalid_argument&) { rejected = true; }
+        try { (void)robustness(f, a, Rational(2), options, grid); } catch (const std::invalid_argument&) { rejected = true; }
         ARIADNE_TESTING_PROVE(rejected);
         rejected = false;
-        try { (void)smooth_robustness(f, a, Rational(0), options, STLContinuousMonitorOptions(Rational(1), 1)); }
+        try { (void)robustness(f, a, Rational(0), options, STLContinuousMonitorOptions(Rational(1), 1)); }
         catch (const std::runtime_error&) { rejected = true; }
         ARIADNE_TESTING_PROVE(rejected);
         rejected = false;
-        try { (void)STLSmoothMonitorOptions(Rational(0)); } catch (const std::invalid_argument&) { rejected = true; }
+        try { (void)STLSmoothSemantics(Rational(0)); } catch (const std::invalid_argument&) { rejected = true; }
         ARIADNE_TESTING_PROVE(rejected);
     }
 };

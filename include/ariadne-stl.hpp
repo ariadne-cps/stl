@@ -34,6 +34,6 @@
 #include "stl/formula.hpp"
 #include "stl/signal.hpp"
 #include "stl/monitor.hpp"
-#include "stl/smooth_monitor.hpp"
+#include "stl/semantics.hpp"
 
 #endif // ARIADNE_ARIADNE_STL_HPP

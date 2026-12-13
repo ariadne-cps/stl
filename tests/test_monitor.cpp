@@ -126,6 +126,8 @@ class Fixture : public Ariadne::Testing::ContextFixture {
         auto nonstrict = predicate(RealExpression(x) >= 0);
         const auto r = robustness(G(strict, {0, 2}), s, 0);
         ARIADNE_TESTING_EXPECT_SAME(r, FloatDPBounds(-1, 0, dp));
+        ARIADNE_TESTING_EXPECT_SAME(robustness(G(strict, {0, 2}), s, 0, STLStandardSemantics()), r);
+        ARIADNE_TESTING_PROVE(robustness_trace(nonstrict, s, STLStandardSemantics()).size() == 3);
         ARIADNE_TESTING_PROVE(!possibly(satisfies(G(strict, {0, 2}), s, 0)));
         ARIADNE_TESTING_PROVE(definitely(satisfies(F(strict, {0, 2}), s, 0)));
         ARIADNE_TESTING_PROVE(!definitely(satisfies(strict, s, 0)) && possibly(satisfies(strict, s, 0)));

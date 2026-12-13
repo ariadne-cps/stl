@@ -16,10 +16,10 @@ Ariadne STL is the standalone C++20 Signal Temporal Logic module of [Ariadne](ht
 - Boolean connectives and G/always, F/eventually, U/until, R/release; structural identity, temporal horizon, negation normal form and named variables.
 - Approximate and validated signal interfaces for integer-step, irregularly sampled and continuous physical time, using points and abstract compact sets respectively.
 - Qualitative satisfaction and quantitative robustness monitoring of sampled and continuous-time signals, with validated enclosures, sampled traces and uniform continuous-time query intervals.
-- Smooth robustness with configurable inverse temperature: conventional log-sum-exp in the approximate paradigm and conservative lower/upper smooth enclosures in the validated paradigm.
+- Independent standard and smooth quantitative semantics, evaluated in approximate or validated arithmetic; separate conservative enclosures including smoothing bias.
 - C++ and Python interfaces.
 
-Validated continuous-time monitoring uses interval observation enclosures to account for all intervening times; sampled monitoring considers only the supplied sample times. Smooth monitoring of continuous signals uses a finite relative-delay grid; its validated results enclose both standard and conventional smooth grid robustness rather than the full continuous-time extrema. Until uses an inclusive prefix, and Release is its negation dual. See [the design documentation](doc/stl_design.md) for semantic conventions.
+Validated continuous-time monitoring uses interval observation enclosures to account for all intervening times; sampled monitoring considers only the supplied sample times. Smooth monitoring of continuous signals uses a finite relative-delay grid; validated evaluation encloses the same smooth grid objective as approximate evaluation. Separate smoothing enclosures cover both standard and smooth grid robustness, not full continuous-time extrema. Until uses an inclusive prefix, and Release is its negation dual. See [the design documentation](doc/stl_design.md) for semantic conventions.
 
 ## Build
 
