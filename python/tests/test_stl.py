@@ -1,0 +1,41 @@
+import pytest
+from pyariadne_stl import *
+
+
+def test_stl_formula_and_monitor():
+    x = RealVariable("x")
+    expr = RealExpression(x)
+    nonstrict = predicate(expr >= Real(0))
+    strict = predicate(expr > Real(0))
+    signal = STLSampledSignal(RealSpace([x]))
+    for t, value in enumerate([-1, 0, 2]):
+        signal.append(t, FloatDPApproximationVector([value], dp))
+    assert identical(G(strict, (0, 2)), always(strict, STLTimeInterval(0, 2)))
+    assert identical(F(strict, (0, 2)), eventually(strict, (0, 2)))
+    assert identical(U(nonstrict, strict, (0, 2)), until(nonstrict, strict, (0, 2)))
+    assert identical(R(nonstrict, strict, (0, 2)), release(nonstrict, strict, (0, 2)))
+    assert not satisfies(G(nonstrict, (0, 2)), signal, 0)
+    assert satisfies(F(strict, (0, 2)), signal, 0)
+    assert satisfies(nonstrict, signal, 1)
+    assert not satisfies(strict, signal, 1)
+    assert robustness(F(strict, (0, 2)), signal, 0).raw().get_d() == 2
+    assert len(robustness_trace(F(strict, (0, 1)), signal)) == 2
+    assert not satisfies(U(nonstrict, strict, (0, 2)), signal, 0)
+    assert satisfies(R(~nonstrict, ~strict, (0, 2)), signal, 0)
+    assert satisfies(negation_normal_form(~F(strict, (0, 0))), signal, 0)
+    with pytest.raises(ValueError):
+        robustness(F(strict, (0, 3)), signal, 0)
+    with pytest.raises(TypeError):
+        bool(strict)
+
+
+def test_validated_stl():
+    x = RealVariable("x")
+    p = predicate(RealExpression(x) >= Real(0))
+    signal = ValidatedSTLSampledSignal(RealSpace([x]))
+    signal.append(0, FloatDPBoundsVector([1], dp))
+    signal.append(1, FloatDPBoundsVector([2], dp))
+    r = robustness(G(p, (0, 1)), signal, 0)
+    assert r.lower().raw().get_d() == 1
+    assert r.upper().raw().get_d() == 1
+    assert definitely(satisfies(G(p, (0, 1)), signal, 0))
