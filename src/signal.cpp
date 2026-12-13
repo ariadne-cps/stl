@@ -63,6 +63,15 @@ void check_box(const FloatDPUpperBox& box) {
     }
 }
 
+FloatDPUpperBox checked_bounding_box(const ValidatedEuclideanCompactSet& set, SizeType dimension) {
+    auto box = set.bounding_box();
+    if (box.dimension() != dimension) {
+        throw std::invalid_argument("STL bounding box dimension mismatch");
+    }
+    check_box(box);
+    return box;
+}
+
 void check_domain(const RationalInterval& domain) {
     if (!is_finite(domain.lower_bound()) || !is_finite(domain.upper_bound()) ||
         domain.lower_bound() > domain.upper_bound()) {
@@ -131,11 +140,7 @@ FloatDPBounds stl_observation_range(const EffectiveScalarMultivariateFunction& f
     if (f.argument_size() != set.dimension()) {
         throw std::invalid_argument("STL observation dimension mismatch");
     }
-    const auto box = set.bounding_box();
-    if (box.dimension() != set.dimension()) {
-        throw std::invalid_argument("STL bounding box dimension mismatch");
-    }
-    check_box(box);
+    const auto box = checked_bounding_box(set, set.dimension());
     Vector<FloatDPBounds> bounds(box.dimension(), FloatDPBounds(0, dp));
     for (SizeType i = 0; i < box.dimension(); ++i) {
         bounds[i] = FloatDPBounds(box[i].lower_bound().raw(), box[i].upper_bound().raw());
@@ -175,11 +180,7 @@ typename STLSignalTraits<P>::ValueType
     if (initial.dimension() != dimension()) {
         throw std::invalid_argument("STL signal dimension mismatch");
     }
-    const auto initial_box = initial.bounding_box();
-    if (initial_box.dimension() != dimension()) {
-        throw std::invalid_argument("STL bounding box dimension mismatch");
-    }
-    check_box(initial_box);
+    const auto initial_box = checked_bounding_box(initial, dimension());
     if (last - first == 1) {
         return initial;
     }
@@ -193,11 +194,7 @@ typename STLSignalTraits<P>::ValueType
         if (set.dimension() != dimension()) {
             throw std::invalid_argument("STL signal dimension mismatch");
         }
-        const auto box = set.bounding_box();
-        if (box.dimension() != dimension()) {
-            throw std::invalid_argument("STL bounding box dimension mismatch");
-        }
-        check_box(box);
+        const auto box = checked_bounding_box(set, dimension());
         for (SizeType j = 0; j < dimension(); ++j) {
             lower[j] = min(lower[j], box[j].lower_bound().raw());
             upper[j] = max(upper[j], box[j].upper_bound().raw());
@@ -377,11 +374,7 @@ void BasicSTLSampledSignal<P>::append_value(const Rational& t, const ValueType& 
     if constexpr (Same<P, ApproximateTag>) {
         check_point(value, this->dimension());
     } else {
-        const auto box = value.bounding_box();
-        if (box.dimension() != value.dimension()) {
-            throw std::invalid_argument("STL bounding box dimension mismatch");
-        }
-        check_box(box);
+        (void)checked_bounding_box(value, value.dimension());
     }
     _samples.emplace_back(t, value);
 }
