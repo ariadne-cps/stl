@@ -237,6 +237,15 @@ class Fixture : public Ariadne::Testing::ContextFixture {
         ARIADNE_TESTING_EXPECT_SAME(trace.at(0), FloatDPBounds(1, dp));
         ARIADNE_TESTING_EXPECT_SAME(trace.at(1), FloatDPBounds(2, dp));
     }
+    void test_validated_strict_singleton() {
+        const RealVariable x("x");
+        ValidatedSTLSampledSignal signal(RealSpace({x}));
+        signal.append(0, {FloatDPBounds(0, dp)});
+        const auto strict = predicate(RealExpression(x) > 0);
+        const STLSmoothSemantics semantics(1);
+        ARIADNE_TESTING_EXPECT_SAME(smooth_robustness_enclosure(F(strict, {0, 0}), signal, 0, semantics), FloatDPBounds(0, dp));
+        ARIADNE_TESTING_PROVE(!possibly(satisfies(F(strict, {0, 0}), signal, 0)));
+    }
 };
 
 int main(int argc, char** argv) {
@@ -247,5 +256,6 @@ int main(int argc, char** argv) {
     ARIADNE_TESTING_ADD_TEST(Fixture, test_continuous_grid);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_extreme_scaled_difference);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_beta_limits_and_full_trace);
+    ARIADNE_TESTING_ADD_TEST(Fixture, test_validated_strict_singleton);
     return ARIADNE_TESTING_RUN_TESTS_WITH_ARGS(argc, argv);
 }

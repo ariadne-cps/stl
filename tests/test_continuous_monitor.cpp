@@ -74,6 +74,19 @@ class ContinuousDomainOracle final : public ContinuousTimeSignalInterface<Approx
     ValueType evaluate(const Rational& t) const override { return point_at(t); }
 };
 
+class ValidatedDomainOracle final : public ContinuousTimeSignalInterface<ValidatedTag> {
+    RealSpace _space;
+    RationalInterval _domain;
+
+  public:
+    ValidatedDomainOracle(const RealSpace& space, const RationalInterval& domain)
+        : _space(space), _domain(domain) {}
+    const RealSpace& space() const override { return _space; }
+    RationalInterval domain() const override { return _domain; }
+    ValueType evaluate(const Rational& t) const override { return interval_set(t, t); }
+    ValueType range(const RationalInterval& t) const override { return interval_set(t.lower_bound(), t.upper_bound()); }
+};
+
 } // namespace
 
 class Fixture : public Ariadne::Testing::ContextFixture {
@@ -215,9 +228,26 @@ class Fixture : public Ariadne::Testing::ContextFixture {
         for (const auto& invalid: {unbounded_below, unbounded_above, reversed}) {
             ARIADNE_TESTING_EXPECT_THROWS_MESSAGE(std::invalid_argument, (void)robustness(formula, validated, invalid), "Invalid STL monitoring time");
             const ContinuousDomainOracle oracle(space, invalid);
+            const ValidatedDomainOracle enclosure_oracle(space, invalid);
             ARIADNE_TESTING_EXPECT_THROWS_MESSAGE(std::invalid_argument, (void)robustness(formula, oracle, Rational(0)), "Invalid STL continuous signal domain");
+            ARIADNE_TESTING_EXPECT_THROWS_MESSAGE(std::invalid_argument, (void)robustness(formula, enclosure_oracle, Rational(0)), "Invalid STL continuous signal domain");
         }
         ARIADNE_TESTING_EXPECT_THROWS_MESSAGE(std::invalid_argument, (void)robustness(formula, validated, Rational(-1)), "Insufficient continuous signal horizon");
+    }
+
+    void test_shared_continuous_observation() {
+        const RealVariable x("x");
+        const RealSpace space({x});
+        SizeType observations = 0;
+        const FunctionalContinuousTimeSignal<ApproximateTag> signal(space, time_range(0, 1),
+                                                                    [&observations](const Rational& t) {
+                                                                        ++observations;
+                                                                        return point_at(t);
+                                                                    });
+        const auto atom = predicate(RealExpression(x) >= 0);
+        const auto formula = atom || atom;
+        ARIADNE_TESTING_PROVE(robustness(formula, signal, Rational(1)).raw() == 1);
+        ARIADNE_TESTING_PROVE(observations == 1);
     }
 };
 
@@ -229,5 +259,6 @@ int main(int argc, char** argv) {
     ARIADNE_TESTING_ADD_TEST(Fixture, test_family_uncertainty);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_limits);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_query_validation);
+    ARIADNE_TESTING_ADD_TEST(Fixture, test_shared_continuous_observation);
     return ARIADNE_TESTING_RUN_TESTS_WITH_ARGS(argc, argv);
 }
