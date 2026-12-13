@@ -165,14 +165,18 @@ class Fixture : public Ariadne::Testing::ContextFixture {
         const STLContinuousMonitorOptions grid(Rational(1, 2));
         const auto grad = robustness_gradient(f, a, Rational(0), semantics, grid);
         const auto bounds = robustness_gradient(f, b, RationalInterval(Rational(0), Rational(1)), semantics, grid);
+        const auto point_bounds = robustness_gradient(f, b, Rational(0), semantics, grid);
         ARIADNE_TESTING_PROVE(grad.size() == 3);
         ARIADNE_TESTING_PROVE(bounds.size() == 3);
+        ARIADNE_TESTING_PROVE(point_bounds.size() == 3);
         for (SizeType i = 0; i < grad.size(); ++i) {
             ARIADNE_TESTING_PROVE(grad[i].first == Rational(Integer(i), Integer(2)));
             ARIADNE_TESTING_PROVE(std::abs(grad[i].second[0].raw().get_d() - 1.0 / 3.0) < 1e-12);
             const auto target = FloatDPBounds(Rational(1, 3), dp);
             ARIADNE_TESTING_PROVE(bounds[i].second[0].lower_raw() <= target.lower_raw());
             ARIADNE_TESTING_PROVE(bounds[i].second[0].upper_raw() >= target.upper_raw());
+            ARIADNE_TESTING_PROVE(point_bounds[i].first == bounds[i].first);
+            ARIADNE_TESTING_EXPECT_SAME(point_bounds[i].second[0], bounds[i].second[0]);
         }
         Bool rejected = false;
         try {
@@ -244,6 +248,44 @@ class Fixture : public Ariadne::Testing::ContextFixture {
         ARIADNE_TESTING_PROVE(g.size() == 1);
         ARIADNE_TESTING_EXPECT_SAME(g[0].second[0], FloatDPBounds(1, dp));
     }
+    void test_structural_constants_and_cancellation() {
+        const RealVariable x("x");
+        const RealSpace space({x});
+        STLSampledSignal approximate(space);
+        ValidatedSTLSampledSignal validated(space);
+        approximate.append(0, {FloatDPApproximation(0, dp)});
+        validated.append(0, {FloatDPBounds(0, dp)});
+        const STLSmoothSemantics semantics(1);
+        const auto p = predicate(RealExpression(x) >= 0);
+        for (const auto& formula: {p || falsity(), falsity() || p, p && truth(), truth() && p}) {
+            const auto approximate_gradient = robustness_gradient(formula, approximate, 0, semantics);
+            const auto validated_gradient = robustness_gradient(formula, validated, 0, semantics);
+            ARIADNE_TESTING_PROVE(approximate_gradient.size() == 1);
+            ARIADNE_TESTING_PROVE(validated_gradient.size() == 1);
+            ARIADNE_TESTING_PROVE(approximate_gradient.at(0).second[0].raw() == 1);
+            ARIADNE_TESTING_EXPECT_SAME(validated_gradient.at(0).second[0], FloatDPBounds(1, dp));
+        }
+        const auto cancellation = p || !p;
+        const auto approximate_gradient = robustness_gradient(cancellation, approximate, 0, semantics);
+        const auto validated_gradient = robustness_gradient(cancellation, validated, 0, semantics);
+        ARIADNE_TESTING_PROVE(approximate_gradient.at(0).second[0].raw() == 0);
+        ARIADNE_TESTING_EXPECT_SAME(validated_gradient.at(0).second[0], FloatDPBounds(0, dp));
+        ARIADNE_TESTING_EXPECT_THROWS_MESSAGE(std::domain_error, (void)robustness_gradient(truth() || falsity(), approximate, 0, semantics), "finite robustness");
+        ARIADNE_TESTING_EXPECT_THROWS_MESSAGE(std::domain_error, (void)robustness_gradient(p || truth(), validated, 0, semantics), "finite robustness");
+    }
+    void test_overflow_after_aggregation() {
+        const RealVariable x("x");
+        const RealSpace space({x});
+        STLSampledSignal approximate(space);
+        ValidatedSTLSampledSignal validated(space);
+        approximate.append(0, {FloatDPApproximation(0, dp)});
+        validated.append(0, {FloatDPBounds(0, dp)});
+        const STLSmoothSemantics tiny_beta(pow(Rational(2), Int(-1073)));
+        const auto p = predicate(RealExpression(x) >= 0);
+        const auto formula = p || p;
+        ARIADNE_TESTING_EXPECT_THROWS_MESSAGE(std::domain_error, (void)robustness_gradient(formula, approximate, 0, tiny_beta), "Nonfinite STL smooth gradient intermediate");
+        ARIADNE_TESTING_EXPECT_THROWS_MESSAGE(std::domain_error, (void)robustness_gradient(formula, validated, 0, tiny_beta), "Nonfinite STL smooth gradient intermediate");
+    }
 };
 
 int main(int argc, char** argv) {
@@ -254,5 +296,7 @@ int main(int argc, char** argv) {
     ARIADNE_TESTING_ADD_TEST(Fixture, test_validated_uncertainty_and_continuous_grid);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_extreme_scaled_difference);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_shared_uncertain_adjoint);
+    ARIADNE_TESTING_ADD_TEST(Fixture, test_structural_constants_and_cancellation);
+    ARIADNE_TESTING_ADD_TEST(Fixture, test_overflow_after_aggregation);
     return ARIADNE_TESTING_RUN_TESTS_WITH_ARGS(argc, argv);
 }

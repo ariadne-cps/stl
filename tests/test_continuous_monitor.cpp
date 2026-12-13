@@ -62,6 +62,18 @@ ValidatedEuclideanCompactSet dip_range(const RationalInterval& t) {
     return interval_set(lo, hi);
 }
 
+class ContinuousDomainOracle final : public ContinuousTimeSignalInterface<ApproximateTag> {
+    RealSpace _space;
+    RationalInterval _domain;
+
+  public:
+    ContinuousDomainOracle(const RealSpace& space, const RationalInterval& domain)
+        : _space(space), _domain(domain) {}
+    const RealSpace& space() const override { return _space; }
+    RationalInterval domain() const override { return _domain; }
+    ValueType evaluate(const Rational& t) const override { return point_at(t); }
+};
+
 } // namespace
 
 class Fixture : public Ariadne::Testing::ContextFixture {
@@ -190,6 +202,23 @@ class Fixture : public Ariadne::Testing::ContextFixture {
         }
         ARIADNE_TESTING_PROVE(rejected);
     }
+
+    void test_query_validation() {
+        const RealVariable x("x");
+        const RealSpace space({x});
+        const auto formula = predicate(RealExpression(x) >= 0);
+        const auto positive_inf = Rational::inf();
+        const RationalInterval domain(Rational(0), Rational(1));
+        const RationalInterval unbounded_below(-positive_inf, Rational(1)), unbounded_above(Rational(0), positive_inf);
+        const RationalInterval reversed(Rational(1), Rational(0));
+        const FunctionalContinuousTimeSignal<ValidatedTag> validated(space, domain, [](const Rational& t) { return interval_set(t, t); }, [](const RationalInterval& t) { return interval_set(t.lower_bound(), t.upper_bound()); });
+        for (const auto& invalid: {unbounded_below, unbounded_above, reversed}) {
+            ARIADNE_TESTING_EXPECT_THROWS_MESSAGE(std::invalid_argument, (void)robustness(formula, validated, invalid), "Invalid STL monitoring time");
+            const ContinuousDomainOracle oracle(space, invalid);
+            ARIADNE_TESTING_EXPECT_THROWS_MESSAGE(std::invalid_argument, (void)robustness(formula, oracle, Rational(0)), "Invalid STL continuous signal domain");
+        }
+        ARIADNE_TESTING_EXPECT_THROWS_MESSAGE(std::invalid_argument, (void)robustness(formula, validated, Rational(-1)), "Insufficient continuous signal horizon");
+    }
 };
 
 int main(int argc, char** argv) {
@@ -199,5 +228,6 @@ int main(int argc, char** argv) {
     ARIADNE_TESTING_ADD_TEST(Fixture, test_until_between_grid_points);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_family_uncertainty);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_limits);
+    ARIADNE_TESTING_ADD_TEST(Fixture, test_query_validation);
     return ARIADNE_TESTING_RUN_TESTS_WITH_ARGS(argc, argv);
 }

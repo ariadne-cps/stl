@@ -173,6 +173,8 @@ class Fixture : public Ariadne::Testing::ContextFixture {
         ARIADNE_TESTING_PROVE(bounds.lower_raw().get_d() > 1 - 1e-12);
         ARIADNE_TESTING_PROVE(bounds.upper_raw().get_d() > 3.09);
         ARIADNE_TESTING_PROVE(bounds.upper_raw().get_d() < 3.10);
+        ARIADNE_TESTING_EXPECT_SAME(robustness(f, v, Rational(0), options, grid), actual);
+        ARIADNE_TESTING_EXPECT_SAME(smooth_robustness_enclosure(f, v, Rational(0), options, grid), bounds);
         Bool rejected = false;
         try {
             (void)robustness(f, a, Rational(2), options, grid);
@@ -222,6 +224,19 @@ class Fixture : public Ariadne::Testing::ContextFixture {
             ARIADNE_TESTING_PROVE(std::abs(bounds.upper_raw().get_d() - expected_signed) < 1e-12);
         }
     }
+    void test_beta_limits_and_full_trace() {
+        ARIADNE_TESTING_EXPECT_THROWS_MESSAGE(std::invalid_argument, (void)STLSmoothSemantics(pow(Rational(2), Int(1024))), "outside the positive FloatDP range");
+        ARIADNE_TESTING_EXPECT_THROWS_MESSAGE(std::invalid_argument, (void)STLSmoothSemantics(pow(Rational(2), Int(-1075))), "outside the positive FloatDP range");
+        const RealVariable x("x");
+        ValidatedSTLSampledSignal signal(RealSpace({x}));
+        signal.append(0, {FloatDPBounds(1, dp)});
+        signal.append(2, {FloatDPBounds(2, dp)});
+        const auto formula = predicate(RealExpression(x) >= 0);
+        const auto trace = smooth_robustness_enclosure_trace(formula, signal, STLSmoothSemantics(1));
+        ARIADNE_TESTING_PROVE(trace.size() == 2);
+        ARIADNE_TESTING_EXPECT_SAME(trace.at(0), FloatDPBounds(1, dp));
+        ARIADNE_TESTING_EXPECT_SAME(trace.at(1), FloatDPBounds(2, dp));
+    }
 };
 
 int main(int argc, char** argv) {
@@ -231,5 +246,6 @@ int main(int argc, char** argv) {
     ARIADNE_TESTING_ADD_TEST(Fixture, test_uncertainty_and_stability);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_continuous_grid);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_extreme_scaled_difference);
+    ARIADNE_TESTING_ADD_TEST(Fixture, test_beta_limits_and_full_trace);
     return ARIADNE_TESTING_RUN_TESTS_WITH_ARGS(argc, argv);
 }
