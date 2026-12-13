@@ -77,11 +77,25 @@ class Fixture : public Ariadne::Testing::ContextFixture {
         expected << '(' << function << " < 0)";
         ARIADNE_TESTING_PROVE(printed.str() == expected.str());
     }
+    void test_invalid_inputs() {
+        const RealVariable x("x"), y("y");
+        const RealExpression expression(x);
+        const auto compound = (expression > 0) && (expression < 1);
+        const STLAtomicPredicate atom(expression, STLComparison::Greater);
+        const auto function = make_function(RealSpace({x}), expression);
+        const auto unknown_comparison = static_cast<STLComparison>(-1);
+
+        ARIADNE_TESTING_EXPECT_THROWS_MESSAGE(std::invalid_argument, (void)STLAtomicPredicate(compound), "single real inequality");
+        ARIADNE_TESTING_EXPECT_THROWS_MESSAGE(std::invalid_argument, (void)STLAtomicPredicate(expression, unknown_comparison), "Unknown STL comparison");
+        ARIADNE_TESTING_EXPECT_THROWS_MESSAGE(std::invalid_argument, (void)STLAtomicPredicate(function, unknown_comparison), "Unknown STL comparison");
+        ARIADNE_TESTING_EXPECT_THROWS_MESSAGE(std::invalid_argument, (void)atom.margin(RealSpace({y})), "variable missing from signal space");
+    }
 };
 int main(int argc, char** argv) {
     ARIADNE_TESTING_SUITE("test_predicate");
     ARIADNE_TESTING_ADD_TEST(Fixture, test_symbolic);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_functional);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_positional_representation);
+    ARIADNE_TESTING_ADD_TEST(Fixture, test_invalid_inputs);
     return ARIADNE_TESTING_RUN_TESTS_WITH_ARGS(argc, argv);
 }
