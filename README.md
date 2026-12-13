@@ -8,21 +8,19 @@
 [![coverage](https://github.com/ariadne-cps/stl/actions/workflows/coverage.yml/badge.svg)](https://github.com/ariadne-cps/stl/actions/workflows/coverage.yml)
 [![codecov](https://codecov.io/gh/ariadne-cps/stl/branch/main/graph/badge.svg)](https://codecov.io/gh/ariadne-cps/stl)
 
-Ariadne STL is the standalone C++20 Signal Temporal Logic module of [Ariadne](https://github.com/ariadne-cps/ariadne/blob/main/doc/structure.md). It represents bounded future STL formulas and monitors approximate and validated sampled signals. Geometry interfaces are available transitively through Function. Its only direct functional dependency is [Symbolic](https://github.com/ariadne-cps/symbolic).
+Ariadne STL is the standalone C++20 Signal Temporal Logic module of [Ariadne](https://github.com/ariadne-cps/ariadne/blob/main/doc/structure.md). It provides bounded future STL formulas, signal interfaces and approximate and validated monitoring. Its direct functional dependency is [Symbolic](https://github.com/ariadne-cps/symbolic).
 
-## Features (P01–P02)
+## Features
 
-- Exact rational bounded closed time intervals, immutable shared formula trees, symbolic and positional functional atoms with strict or non-strict inequalities.
-- Boolean connectives and G/always, F/eventually, U/until, R/release; structural identity, horizon, negation normal form and named variables.
-- Separate ApproximateTag and ValidatedTag signal interfaces for integer-step, irregular sampled and continuous physical time; points or abstract Geometry compact sets.
-- Qualitative, quantitative and validated interval monitoring, including robustness and satisfaction traces over the available horizon.
-- C++ and Python interfaces, tests and standalone tutorials.
+- Exact rational bounded closed time intervals, immutable shared formula trees, and symbolic and functional atomic predicates with strict or non-strict inequalities.
+- Boolean connectives and G/always, F/eventually, U/until, R/release; structural identity, temporal horizon, negation normal form and named variables.
+- Approximate and validated signal interfaces for integer-step, irregularly sampled and continuous physical time, using points and abstract compact sets respectively.
+- Qualitative satisfaction and quantitative robustness monitoring over finite sample domains, with validated enclosures and satisfaction and robustness traces.
+- C++ and Python interfaces.
 
-**Temporal monitoring currently uses finite sample domains only:** validated monitoring bounds the robustness of admissible values at sampled times. It does not certify continuous-time behavior between them. Until uses an inclusive safety prefix, and Release is its negation dual. See [the design journal](doc/stl_design.md) for precise conventions.
+Validated sampled monitoring certifies properties at sample times, not between them. Until uses an inclusive prefix, and Release is its negation dual. See [the design documentation](doc/stl_design.md) for semantic conventions.
 
-## Layout and build
-
-Public headers: `include/stl` and `include/ariadne-stl.hpp`; implementations: `src`; C++ tests: `tests`; Python bindings and tests: `python`; standalone C++ and Python tutorials: `tutorial/`.
+## Build
 
 ```bash
 git clone --recurse-submodules https://github.com/ariadne-cps/stl.git
@@ -32,17 +30,11 @@ cmake --build build --parallel --target everything
 ctest --test-dir build --output-on-failure
 ```
 
-With a compatible Python development environment, the standalone build produces `pyariadne_stl`, composed with the underlying Symbolic bindings. In the complete Ariadne build, the same API is available from `pyariadne` once the dependency is integrated.
+With a compatible Python development environment, the standalone build produces `pyariadne_stl`, composed with the underlying Symbolic bindings.
 
-## Example
+## Tutorials
 
-```cpp
-using namespace Ariadne;
-RealVariable x("x");
-auto safe = predicate(RealExpression(x) > 0);
-auto goal = predicate(RealExpression(x) >= 2);
-auto specification = U(safe, goal, {0, 5});
-```
+Standalone C++ and Python tutorials are available in [tutorial/](tutorial/).
 
 ## Contribution guidelines
 
