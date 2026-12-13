@@ -15,3 +15,6 @@ Both versions construct a bounded reach-avoid specification and monitor
 the same illustrative sampled trajectory using qualitative satisfaction
 and quantitative robustness. This is not a continuous-time safety proof
 or a solution of a specific dynamical system.
+
+Both tutorials also demonstrate validated continuous-time monitoring using
+point and interval enclosure callbacks for a separate simple signal.

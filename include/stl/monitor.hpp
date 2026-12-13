@@ -22,7 +22,7 @@
  */
 
 /** @file stl/monitor.hpp
- *  @brief Qualitative and quantitative monitoring of sampled signals.
+ *  @brief Qualitative and quantitative monitoring of sampled and continuous signals.
  */
 
 #ifndef ARIADNE_STL_MONITOR_HPP
@@ -52,6 +52,44 @@ std::vector<ValidatedKleenean> satisfaction_trace(const STLFormula&, const Sampl
 std::vector<FloatDPApproximation> robustness_trace(const STLFormula&, const SampledSignalInterface<ApproximateTag>&);
 /** @brief Enclose robustness at all sample times with sufficient future horizon. */
 std::vector<FloatDPBounds> robustness_trace(const STLFormula&, const SampledSignalInterface<ValidatedTag>&);
+
+/** @brief Resolution and work limit for bounded continuous-time monitoring.
+ *
+ * The step limits the width of relative-time partition cells, not the state
+ * uncertainty. Validated results remain rigorous at any positive step.
+ */
+class STLContinuousMonitorOptions {
+    Rational _maximum_step;
+    SizeType _maximum_evaluations;
+
+  public:
+    /** @brief Construct options with a positive finite step and positive evaluation budget. */
+    explicit STLContinuousMonitorOptions(Rational maximum_step = Rational(1, 10), SizeType maximum_evaluations = 100000u);
+    /** @brief Maximum width of a relative-time partition cell. */
+    const Rational& maximum_step() const { return _maximum_step; }
+    /** @brief Maximum number of recursive evaluation requests, including cache hits. */
+    SizeType maximum_evaluations() const { return _maximum_evaluations; }
+};
+
+/** @brief Approximate continuous-time satisfaction, estimated using a relative-time grid. */
+Bool satisfies(const STLFormula&, const ContinuousTimeSignalInterface<ApproximateTag>&, const Rational&,
+               const STLContinuousMonitorOptions& = STLContinuousMonitorOptions());
+/** @brief Rigorous satisfaction at one instant for all enclosed trajectories. */
+ValidatedKleenean satisfies(const STLFormula&, const ContinuousTimeSignalInterface<ValidatedTag>&, const Rational&,
+                            const STLContinuousMonitorOptions& = STLContinuousMonitorOptions());
+/** @brief Approximate continuous-time robustness, estimated using a relative-time grid. */
+FloatDPApproximation robustness(const STLFormula&, const ContinuousTimeSignalInterface<ApproximateTag>&, const Rational&,
+                                const STLContinuousMonitorOptions& = STLContinuousMonitorOptions());
+/** @brief Rigorous enclosure of continuous-time robustness at one instant. */
+FloatDPBounds robustness(const STLFormula&, const ContinuousTimeSignalInterface<ValidatedTag>&, const Rational&,
+                         const STLContinuousMonitorOptions& = STLContinuousMonitorOptions());
+
+/** @brief Uniform qualitative evidence over all start times and all enclosed trajectories. */
+ValidatedKleenean satisfies(const STLFormula&, const ContinuousTimeSignalInterface<ValidatedTag>&, const RationalInterval&,
+                            const STLContinuousMonitorOptions& = STLContinuousMonitorOptions());
+/** @brief Enclose robustness uniformly over all start times and all enclosed trajectories. */
+FloatDPBounds robustness(const STLFormula&, const ContinuousTimeSignalInterface<ValidatedTag>&, const RationalInterval&,
+                         const STLContinuousMonitorOptions& = STLContinuousMonitorOptions());
 
 } // namespace Ariadne
 

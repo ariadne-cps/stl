@@ -63,3 +63,30 @@ def test_constant_formula_kinds():
     assert falsity().kind() == STLFormulaKind.FalseConstant
     assert identical(negation_normal_form(~truth()), falsity())
     assert identical(negation_normal_form(~falsity()), truth())
+
+
+def test_continuous_monitor():
+    x = RealVariable("x")
+    space = RealSpace([x])
+    p = predicate(RealExpression(x) >= Real(0))
+    options = STLContinuousMonitorOptions(Rational(1, 2), 1000)
+    approximate = ApproximateContinuousTimeSignal(space, (0, 2),
+        lambda t: FloatDPApproximationPoint([FloatDPApproximation(1, dp)]))
+    assert satisfies(G(p, (0, 2)), approximate, 0, options)
+    assert robustness(F(p, (0, 2)), approximate, 0, options).raw().get_d() == 1
+
+    def state_box():
+        return FloatDPExactBox([FloatDPExactInterval(FloatDP(1, dp), FloatDP(2, dp))])
+
+    validated = ValidatedContinuousTimeSignal(space, (0, 2),
+        lambda t: state_box(), lambda interval: state_box())
+    assert definitely(satisfies(G(p, (0, 1)), validated, (0, 1), options))
+    r = robustness(U(p, p, (0, 1)), validated, 0, options)
+    assert r.lower().raw().get_d() == 1
+    assert r.upper().raw().get_d() == 2
+    with pytest.raises(ValueError):
+        robustness(G(p, (0, 3)), validated, 0, options)
+    with pytest.raises(ValueError):
+        STLContinuousMonitorOptions(0)
+    with pytest.raises(RuntimeError):
+        robustness(G(p, (0, 2)), approximate, 0, STLContinuousMonitorOptions(1, 1))

@@ -259,4 +259,30 @@ void stl_submodule(py::module& m) {
     export_discrete_signal<ApproximateTag>(m, "ApproximateDiscreteTimeSignalInterface", "ApproximateDiscreteTimeSignal");
     export_discrete_signal<ValidatedTag>(m, "ValidatedDiscreteTimeSignalInterface", "ValidatedDiscreteTimeSignal");
     export_continuous_signals(m);
+    py::class_<STLContinuousMonitorOptions>(m, "STLContinuousMonitorOptions")
+        .def(py::init([](const py::object& step, SizeType budget) {
+            return STLContinuousMonitorOptions(exact_time(step), budget);
+        }), py::arg("maximum_step") = py::cast(Rational(1, 10)), py::arg("maximum_evaluations") = 100000u)
+        .def("maximum_step", &STLContinuousMonitorOptions::maximum_step, py::return_value_policy::copy)
+        .def("maximum_evaluations", &STLContinuousMonitorOptions::maximum_evaluations);
+    using ApproximateContinuous = ContinuousTimeSignalInterface<ApproximateTag>;
+    using ValidatedContinuous = ContinuousTimeSignalInterface<ValidatedTag>;
+    m.def("satisfies", [](const STLFormula& f, const ApproximateContinuous& s, const py::object& t, const STLContinuousMonitorOptions& options) {
+        return satisfies(f, s, exact_time(t), options);
+    }, py::arg("formula"), py::arg("signal"), py::arg("time"), py::arg("options") = STLContinuousMonitorOptions());
+    m.def("robustness", [](const STLFormula& f, const ApproximateContinuous& s, const py::object& t, const STLContinuousMonitorOptions& options) {
+        return robustness(f, s, exact_time(t), options);
+    }, py::arg("formula"), py::arg("signal"), py::arg("time"), py::arg("options") = STLContinuousMonitorOptions());
+    m.def("satisfies", [](const STLFormula& f, const ValidatedContinuous& s, const py::object& t, const STLContinuousMonitorOptions& options) {
+        if (py::isinstance<py::tuple>(t) || py::isinstance<py::list>(t)) {
+            return satisfies(f, s, physical_interval(t), options);
+        }
+        return satisfies(f, s, exact_time(t), options);
+    }, py::arg("formula"), py::arg("signal"), py::arg("time"), py::arg("options") = STLContinuousMonitorOptions());
+    m.def("robustness", [](const STLFormula& f, const ValidatedContinuous& s, const py::object& t, const STLContinuousMonitorOptions& options) {
+        if (py::isinstance<py::tuple>(t) || py::isinstance<py::list>(t)) {
+            return robustness(f, s, physical_interval(t), options);
+        }
+        return robustness(f, s, exact_time(t), options);
+    }, py::arg("formula"), py::arg("signal"), py::arg("time"), py::arg("options") = STLContinuousMonitorOptions());
 }

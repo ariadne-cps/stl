@@ -1,4 +1,4 @@
-"""Monitor a sampled reach-avoid trace (not a continuous-time safety proof)."""
+"""Monitor a sampled reach-avoid trace and a continuous-time safety property."""
 from pyariadne_stl import *
 
 x, y = RealVariable("x"), RealVariable("y")
@@ -15,3 +15,16 @@ print(specification)
 print("Sampled satisfaction:", satisfies(specification, signal, 0))
 print("Sampled robustness:", robustness(specification, signal, 0))
 assert satisfies(specification, signal, 0)
+
+# A separate constant family x(t) in [1,2], enclosed at all times.
+def state_box():
+    return FloatDPExactBox([FloatDPExactInterval(FloatDP(1, dp), FloatDP(2, dp))])
+
+continuous = ValidatedContinuousTimeSignal(RealSpace([x]), (0, 2),
+    lambda t: state_box(), lambda interval: state_box())
+property_formula = G(predicate(RealExpression(x) >= Real(0)), (0, 2))
+options = STLContinuousMonitorOptions(Rational(1, 4))
+verified = satisfies(property_formula, continuous, 0, options)
+print("Continuous satisfaction:", verified)
+print("Continuous robustness:", robustness(property_formula, continuous, 0, options))
+assert definitely(verified)

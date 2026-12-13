@@ -1,0 +1,195 @@
+/***************************************************************************
+ *            tests/test_continuous_monitor.cpp
+ *
+ *  Copyright  2026  Luca Geretti
+ ****************************************************************************/
+
+/*
+ *  This file is part of Ariadne STL.
+ *
+ *  Ariadne STL is free software: you can redistribute it and/or modify
+ *  it under the terms of the GNU General Public License as published by
+ *  the Free Software Foundation, either version 3 of the License, or
+ *  (at your option) any later version.
+ *
+ *  Ariadne STL is distributed in the hope that it will be useful,
+ *  but WITHOUT ANY WARRANTY; without even the implied warranty of
+ *  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ *  GNU General Public License for more details.
+ *
+ *  You should have received a copy of the GNU General Public License
+ *  along with Ariadne STL. If not, see <https://www.gnu.org/licenses/>.
+ */
+
+/** @file tests/test_continuous_monitor.cpp
+ *  @brief Tests of approximate and rigorous continuous-time STL semantics.
+ */
+
+#include "ariadne-stl.hpp"
+#include "ariadne-testing.hpp"
+
+#include <stdexcept>
+
+using namespace Ariadne;
+
+namespace {
+
+RationalInterval time_range(const Rational& a, const Rational& b) {
+    return RationalInterval(a, b);
+}
+
+ValidatedEuclideanCompactSet interval_set(const Rational& a, const Rational& b) {
+    const FloatDPBounds bounds(a, b, dp);
+    return stl_compact_set(FloatDPExactBox{FloatDPExactInterval(bounds.lower_raw(), bounds.upper_raw())});
+}
+
+FloatDPApproximationPoint point_at(const Rational& t) {
+    return FloatDPApproximationPoint(Vector<FloatDPApproximation>{FloatDPApproximation(t.get_d(), dp)});
+}
+
+Rational dip(const Rational& t) {
+    return t < Rational(1, 2) ? Rational(1) - 4 * t : 4 * t - 3;
+}
+
+ValidatedEuclideanCompactSet dip_range(const RationalInterval& t) {
+    const Rational a = dip(t.lower_bound());
+    const Rational b = dip(t.upper_bound());
+    const Rational lo = a < b ? a : b;
+    const Rational hi = a > b ? a : b;
+    if (t.lower_bound() <= Rational(1, 2) && Rational(1, 2) <= t.upper_bound()) {
+        return interval_set(Rational(-1), hi);
+    }
+    return interval_set(lo, hi);
+}
+
+} // namespace
+
+class Fixture : public Ariadne::Testing::ContextFixture {
+  public:
+    explicit Fixture(Ariadne::Testing::Context& context) : ContextFixture(context) {}
+
+    void test_linear() {
+        RealVariable x("x");
+        RealSpace sp({x});
+        FunctionalContinuousTimeSignal<ApproximateTag> a(sp, time_range(0, 2), point_at);
+        FunctionalContinuousTimeSignal<ValidatedTag> v(sp, time_range(0, 2),
+            [](const Rational& t) { return interval_set(t, t); },
+            [](const RationalInterval& t) { return interval_set(t.lower_bound(), t.upper_bound()); });
+        const STLContinuousMonitorOptions options(Rational(1, 2));
+        const auto p = predicate(RealExpression(x) >= 0);
+        const auto strict = predicate(RealExpression(x) > 0);
+        const auto goal = predicate(RealExpression(x) >= 1);
+        const auto safe = predicate(RealExpression(x) < 3);
+        ARIADNE_TESTING_PROVE(satisfies(G(p, {0, 2}), a, Rational(0), options));
+        ARIADNE_TESTING_PROVE(!satisfies(G(strict, {0, 2}), a, Rational(0), options));
+        ARIADNE_TESTING_PROVE(definitely(satisfies(G(p, {0, 2}), v, Rational(0), options)));
+        ARIADNE_TESTING_PROVE(!possibly(satisfies(G(strict, {0, 2}), v, Rational(0), options)));
+        ARIADNE_TESTING_EXPECT_SAME(robustness(G(p, {0, 2}), v, Rational(0), options), FloatDPBounds(0, dp));
+        ARIADNE_TESTING_EXPECT_SAME(robustness(F(p, {0, 2}), v, Rational(0), options), FloatDPBounds(2, dp));
+        ARIADNE_TESTING_PROVE(robustness(F(p, {0, 2}), a, Rational(0), options).raw() == 2);
+        ARIADNE_TESTING_EXPECT_SAME(robustness(U(safe, goal, {1, 2}), v, Rational(0), options), FloatDPBounds(1, dp));
+        ARIADNE_TESTING_PROVE(definitely(satisfies(U(safe, goal, {1, 2}), v, Rational(0), options)));
+        ARIADNE_TESTING_EXPECT_SAME(robustness(R(!safe, !goal, {1, 2}), v, Rational(0), options), FloatDPBounds(-1, dp));
+        ARIADNE_TESTING_EXPECT_SAME(robustness(G(F(goal, {0, 1}), {0, 1}), v, Rational(0), options), FloatDPBounds(0, dp));
+        ARIADNE_TESTING_EXPECT_SAME(robustness(F(p, {1, 1}), v, time_range(0, 1), options), FloatDPBounds(1, 2, dp));
+        ARIADNE_TESTING_PROVE(definitely(satisfies(F(strict, {1, 1}), v, time_range(0, 1), options)));
+        ARIADNE_TESTING_PROVE(!possibly(satisfies(U(strict, goal, {0, 2}), v, Rational(0), options)));
+        ARIADNE_TESTING_PROVE(definitely(satisfies(U(p, p, {0, 0}), v, Rational(0), options)));
+    }
+
+    void test_intersample_violation() {
+        RealVariable x("x");
+        RealSpace sp({x});
+        FunctionalContinuousTimeSignal<ApproximateTag> a(sp, time_range(0, 1),
+            [](const Rational& t) { return point_at(dip(t)); });
+        FunctionalContinuousTimeSignal<ValidatedTag> v(sp, time_range(0, 1),
+            [](const Rational& t) { return interval_set(dip(t), dip(t)); }, dip_range);
+        const auto safe = predicate(RealExpression(x) > 0);
+        const auto avoid = G(safe, {0, 1});
+        const auto reach = F(!safe, {0, 1});
+        const auto reach_avoid = U(safe, truth(), {1, 1});
+        const STLContinuousMonitorOptions coarse(Rational(1));
+        const STLContinuousMonitorOptions fine(Rational(1, 2));
+        ARIADNE_TESTING_PROVE(satisfies(avoid, a, Rational(0), coarse));
+        ARIADNE_TESTING_PROVE(!satisfies(avoid, a, Rational(0), fine));
+        ARIADNE_TESTING_PROVE(!definitely(satisfies(avoid, v, Rational(0), coarse)));
+        ARIADNE_TESTING_EXPECT_SAME(robustness(avoid, v, Rational(0), coarse), FloatDPBounds(-1, 1, dp));
+        ARIADNE_TESTING_PROVE(!possibly(satisfies(avoid, v, Rational(0), fine)));
+        ARIADNE_TESTING_EXPECT_SAME(robustness(avoid, v, Rational(0), fine), FloatDPBounds(-1, dp));
+        ARIADNE_TESTING_PROVE(!satisfies(reach, a, Rational(0), coarse));
+        ARIADNE_TESTING_PROVE(definitely(satisfies(reach, v, Rational(0), fine)));
+        ARIADNE_TESTING_PROVE(satisfies(reach_avoid, a, Rational(0), coarse));
+        ARIADNE_TESTING_PROVE(!definitely(satisfies(reach_avoid, v, Rational(0), coarse)));
+        ARIADNE_TESTING_PROVE(!possibly(satisfies(reach_avoid, v, Rational(0), fine)));
+    }
+
+    void test_until_between_grid_points() {
+        RealVariable x("x");
+        RealSpace sp({x});
+        FunctionalContinuousTimeSignal<ValidatedTag> v(sp, time_range(0, 1),
+            [](const Rational& t) { return interval_set(t, t); },
+            [](const RationalInterval& t) { return interval_set(t.lower_bound(), t.upper_bound()); });
+        // The inclusive prefix margin is 1-t and the goal margin is t.
+        // Their minimum has its maximum 1/2 at the interior witness t=1/2.
+        auto safe = predicate(RealExpression(x) < 1);
+        auto goal = predicate(RealExpression(x) > 0);
+        const auto f = U(safe, goal, {0, 1});
+        const STLContinuousMonitorOptions coarse(Rational(1));
+        const STLContinuousMonitorOptions fine(Rational(1, 2));
+        ARIADNE_TESTING_EXPECT_SAME(robustness(f, v, Rational(0), coarse), FloatDPBounds(0, 1, dp));
+        const auto coarse_evidence = satisfies(f, v, Rational(0), coarse);
+        ARIADNE_TESTING_PROVE(!definitely(coarse_evidence) && possibly(coarse_evidence));
+        ARIADNE_TESTING_EXPECT_SAME(robustness(f, v, Rational(0), fine), FloatDPBounds(0.5, dp));
+        ARIADNE_TESTING_PROVE(definitely(satisfies(f, v, Rational(0), fine)));
+        ARIADNE_TESTING_EXPECT_SAME(robustness(R(!safe, !goal, {0, 1}), v, Rational(0), coarse), FloatDPBounds(-1, 0, dp));
+    }
+
+    void test_family_uncertainty() {
+        RealVariable x("x");
+        RealSpace sp({x});
+        // Family containing the two constant trajectories x=-1 and x=1.
+        // Every enclosure intersects the goal, but not every trajectory reaches it.
+        FunctionalContinuousTimeSignal<ValidatedTag> v(sp, time_range(0, 2),
+            [](const Rational&) { return interval_set(-1, 1); },
+            [](const RationalInterval&) { return interval_set(-1, 1); });
+        auto p = predicate(RealExpression(x) > 0);
+        const STLContinuousMonitorOptions options(Rational(1, 2));
+        auto f = F(p, {0, 2});
+        const auto evidence = satisfies(f, v, Rational(0), options);
+        ARIADNE_TESTING_PROVE(!definitely(evidence) && possibly(evidence));
+        ARIADNE_TESTING_EXPECT_SAME(robustness(f, v, Rational(0), options), FloatDPBounds(-1, 1, dp));
+        const auto until_evidence = satisfies(U(truth(), p, {0, 2}), v, Rational(0), options);
+        ARIADNE_TESTING_PROVE(!definitely(until_evidence) && possibly(until_evidence));
+        ARIADNE_TESTING_PROVE(!possibly(satisfies(F(predicate(RealExpression(x) > 2), {0, 2}), v, Rational(0), options)));
+    }
+
+    void test_limits() {
+        RealVariable x("x");
+        RealSpace sp({x});
+        FunctionalContinuousTimeSignal<ApproximateTag> a(sp, time_range(0, 2), point_at);
+        auto f = G(predicate(RealExpression(x) >= 0), {0, 2});
+        Bool rejected = false;
+        try { (void)robustness(f, a, Rational(1)); } catch (const std::invalid_argument&) { rejected = true; }
+        ARIADNE_TESTING_PROVE(rejected);
+        rejected = false;
+        try { (void)STLContinuousMonitorOptions(Rational(0)); } catch (const std::invalid_argument&) { rejected = true; }
+        ARIADNE_TESTING_PROVE(rejected);
+        rejected = false;
+        try { (void)STLContinuousMonitorOptions(Rational(1), 0); } catch (const std::invalid_argument&) { rejected = true; }
+        ARIADNE_TESTING_PROVE(rejected);
+        rejected = false;
+        try { (void)robustness(f, a, Rational(0), STLContinuousMonitorOptions(Rational(1), 1)); }
+        catch (const std::runtime_error&) { rejected = true; }
+        ARIADNE_TESTING_PROVE(rejected);
+    }
+};
+
+int main(int argc, char** argv) {
+    ARIADNE_TESTING_SUITE("test_continuous_monitor");
+    ARIADNE_TESTING_ADD_TEST(Fixture, test_linear);
+    ARIADNE_TESTING_ADD_TEST(Fixture, test_intersample_violation);
+    ARIADNE_TESTING_ADD_TEST(Fixture, test_until_between_grid_points);
+    ARIADNE_TESTING_ADD_TEST(Fixture, test_family_uncertainty);
+    ARIADNE_TESTING_ADD_TEST(Fixture, test_limits);
+    return ARIADNE_TESTING_RUN_TESTS_WITH_ARGS(argc, argv);
+}

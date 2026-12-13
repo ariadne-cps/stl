@@ -22,7 +22,7 @@
  */
 
 /** @file tutorial/tutorial_stl.cpp
- *  @brief Construct and monitor a sampled reach-avoid specification.
+ *  @brief Monitor sampled reach-avoid and continuous-time safety specifications.
  */
 
 #include "ariadne-stl.hpp"
@@ -49,5 +49,20 @@ int main() {
     std::cout << specification << '\n';
     std::cout << "Sampled satisfaction: " << satisfies(specification, signal, 0) << '\n';
     std::cout << "Sampled robustness: " << robustness(specification, signal, 0) << '\n';
-    return satisfies(specification, signal, 0) ? 0 : 1;
+    // A separate exact trajectory x(t)=t on [0,2].
+    // The interval callback encloses every state between the endpoints.
+    const auto enclosure = [](const Rational& lower, const Rational& upper) {
+        const FloatDPBounds bounds(lower, upper, dp);
+        return stl_compact_set(FloatDPExactBox{FloatDPExactInterval(bounds.lower_raw(), bounds.upper_raw())});
+    };
+    const FunctionalContinuousTimeSignal<ValidatedTag> continuous(
+        RealSpace({x}), RationalInterval(Rational(0), Rational(2)),
+        [enclosure](const Rational& t) { return enclosure(t, t); },
+        [enclosure](const RationalInterval& t) { return enclosure(t.lower_bound(), t.upper_bound()); });
+    const auto property = G(predicate(RealExpression(x) >= 0), {0, 2});
+    const STLContinuousMonitorOptions options(Rational(1, 4));
+    const auto verified = satisfies(property, continuous, Rational(0), options);
+    std::cout << "Continuous satisfaction: " << verified << '\n';
+    std::cout << "Continuous robustness: " << robustness(property, continuous, Rational(0), options) << '\n';
+    return satisfies(specification, signal, 0) && definitely(verified) ? 0 : 1;
 }

@@ -32,9 +32,11 @@ Memoization by shared formula node and sample index avoids repeated evaluation o
 
 ### Follow-up phases
 
-- P02: smooth robustness, with upper/lower conservative semantics.
-- P03: derivatives of smooth sampled robustness.
-- Continuous and piecewise-functional signal representations; validated continuous-time monitoring and adapters in Reasoning.
+- P02: paradigm-aware signal interfaces.
+- P03: approximate and validated continuous-time monitoring.
+- P04: smooth robustness, with upper/lower conservative semantics.
+- P05: derivatives of smooth robustness.
+- P06: consolidation and adapters in Reasoning after explicit approval.
 - Online monitoring, past operators, parameterized intervals, parsing/persistence, and optimized algorithms when justified.
 
 ### Verification status
@@ -48,3 +50,13 @@ Signal values are selected by ApproximateTag (FloatDPApproximationPoint) or Vali
 ### Exact physical-time endpoints
 
 Construct a RationalInterval using explicit Rational endpoints, e.g. `RationalInterval(Rational(0), Rational(2))`. The current Interval value/precision constructor can otherwise accept two integers through Rational's numerator/denominator constructor and produce a singleton rather than the intended interval. Python endpoint pairs are already converted to Rational before interval construction. This overload issue belongs to the upstream Interval API; no dependency update is required for the STL workaround.
+
+## P03 — Continuous-time monitoring
+
+The overloads of satisfies and robustness for ContinuousTimeSignalInterface use the exact rational relative-delay intervals of the formula. STLContinuousMonitorOptions sets a finite positive maximum cell width (default 1/10) and a positive recursive-evaluation budget (default 100000). Budget exhaustion throws a runtime error, rather than producing an unsound certificate. The entire requested start-time interval plus the conservative formula horizon must lie inside the signal domain. Temporal windows include both endpoints and degenerate windows reduce to evaluation at one relative delay.
+
+Approximate monitoring evaluates the operands at grid points, including the endpoints of every temporal window. This is a grid approximation to continuous infimum/supremum and to the inclusive Until prefix; it may miss intersample extrema or witnesses. There is no implicit interpolation or convergence guarantee for arbitrary callbacks.
+
+Validated monitoring additionally evaluates each closed relative-delay cell using the signal's interval observation oracle. For a start interval J and relative cell [a,b], subformula bounds are computed on J+[a,b]. They enclose robustness uniformly for every start time in that interval and every admissible trajectory. For G and F, min/max over the cell enclosures cover the continuous extrema, and common relative-delay endpoint queries can tighten them. For U, maintain a validated enclosure of the inclusive prefix infimum at successive grid endpoints. For a candidate witness within a cell, its prefix is bounded below by the prefix at the right endpoint and above by the prefix at the left endpoint. Combine that interval with the right operand's enclosure using min, then take max across cells and endpoint candidates. R is the negation dual of U. Qualitative evidence follows the same inclusion arguments: a prefix true at the right endpoint proves it throughout the cell; a prefix false at the left endpoint disproves it throughout the cell. The procedure is conservative without assuming any time continuity, provided the signal oracle encloses all actual states and represents the same nonempty trajectory family for every query. A uniform definite result certifies all trajectories at all queried start times. Unknown does not establish a counterexample. Loss of correlations can prevent verification even under arbitrarily fine time subdivision. Strictness at zero is retained by a separate qualitative evaluation. Formula-node and time-window memoization reuses subformula results.
+
+This reference algorithm uses fixed maximum-width partitioning, not adaptive refinement or optimization; reducing the step can improve temporal resolution but is not a completeness guarantee. Hybrid jumps and trajectory-specific witness correlation require further semantics/adapters. No new dependency is introduced. C++ and Python regression tests cover linear signals, nested operators, until/release, strict boundaries, hidden intersample violations, uniform query intervals, invalid horizons and evaluation limits. Compilation and CI for this phase must be checked separately.
