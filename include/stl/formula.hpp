@@ -67,7 +67,7 @@ class STLFormula {
     const void* node_identity() const;
     /** @brief Return the set of named variables of symbolic atoms. */
     Set<Identifier> variables() const;
-    /** @brief Return a conservative future time horizon sufficient for monitoring. */
+    /** @brief Return the precomputed conservative future time horizon sufficient for monitoring. */
     Rational horizon() const;
 
     friend STLFormula operator!(const STLFormula&);
@@ -119,7 +119,7 @@ inline STLFormula R(const STLFormula& phi, const STLFormula& psi, const STLTimeI
 
 /** @brief Test structural, not general semantic, equivalence. */
 Bool identical(const STLFormula&, const STLFormula&);
-/** @brief Push negation to atomic predicates and constants. */
+/** @brief Push negation to atomic predicates and constants, preserving shared subformulas per polarity. */
 STLFormula negation_normal_form(const STLFormula&);
 /** @brief Print a formula using G, F, U and R notation. */
 std::ostream& operator<<(std::ostream&, const STLFormula&);

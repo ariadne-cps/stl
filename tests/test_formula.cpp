@@ -67,11 +67,53 @@ class Fixture : public Ariadne::Testing::ContextFixture {
         ARIADNE_TESTING_PROVE(identical(f, expected));
         ARIADNE_TESTING_PROVE(f.horizon() == Rational(3));
     }
+    void test_shared_formula_graph() {
+        RealVariable x("x");
+        const auto atom = predicate(RealExpression(x) >= 0);
+        auto f = atom;
+        auto equivalent = predicate(RealExpression(x) >= 0);
+        auto distinct = predicate(RealExpression(x) > 0);
+        // 40 binary levels share the same operand, rather than building
+        // a tree of over a trillion distinct occurrences.
+        for (int i = 0; i < 40; ++i) {
+            f = f || f;
+            equivalent = equivalent || equivalent;
+            distinct = distinct || distinct;
+        }
+        f = G(f, {0, 1});
+        equivalent = G(equivalent, {0, 1});
+        distinct = G(distinct, {0, 1});
+        ARIADNE_TESTING_PROVE(f.horizon() == Rational(1));
+        ARIADNE_TESTING_PROVE(f.variables().size() == 1);
+        ARIADNE_TESTING_PROVE(identical(f, equivalent));
+        ARIADNE_TESTING_PROVE(!identical(f, distinct));
+        const auto normal = negation_normal_form(!f);
+        ARIADNE_TESTING_PROVE(normal.kind() == STLFormulaKind::Eventually);
+        auto level = normal.child(0);
+        for (int i = 0; i < 40; ++i) {
+            ARIADNE_TESTING_PROVE(level.kind() == STLFormulaKind::And);
+            ARIADNE_TESTING_PROVE(level.child(0).node_identity() == level.child(1).node_identity());
+            // Copy before replacing the owning handle.
+            const STLFormula next = level.child(0);
+            level = next;
+        }
+        ARIADNE_TESTING_PROVE(level.atomic_predicate().comparison() == STLComparison::Less);
+        const auto mixed = negation_normal_form(atom || !atom);
+        ARIADNE_TESTING_PROVE(mixed.child(0).atomic_predicate().comparison() == STLComparison::GreaterEqual);
+        ARIADNE_TESTING_PROVE(mixed.child(1).atomic_predicate().comparison() == STLComparison::Less);
+        STLSampledSignal signal(RealSpace({x}));
+        signal.append(0, {FloatDPApproximation(1, dp)});
+        signal.append(1, {FloatDPApproximation(2, dp)});
+        ARIADNE_TESTING_PROVE(satisfies(f, signal, 0));
+        ARIADNE_TESTING_PROVE(!satisfies(normal, signal, 0));
+        ARIADNE_TESTING_PROVE(robustness(f, signal, 0).raw() == 1);
+    }
 };
 int main(int argc, char** argv) {
     ARIADNE_TESTING_SUITE("test_formula");
     ARIADNE_TESTING_ADD_TEST(Fixture, test_constants);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_operators);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_normal_form);
+    ARIADNE_TESTING_ADD_TEST(Fixture, test_shared_formula_graph);
     return ARIADNE_TESTING_RUN_TESTS_WITH_ARGS(argc, argv);
 }

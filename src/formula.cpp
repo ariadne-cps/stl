@@ -27,6 +27,8 @@
 
 #include "stl/formula.hpp"
 
+#include <map>
+#include <set>
 #include <stdexcept>
 #include <utility>
 
@@ -36,6 +38,14 @@ struct STLFormula::Node {
     std::optional<STLAtomicPredicate> atom;
     std::optional<STLTimeInterval> interval;
     std::vector<STLFormula> children;
+    Rational horizon;
+
+    Node(STLFormulaKind k, std::optional<STLAtomicPredicate> p,
+         std::optional<STLTimeInterval> i, std::vector<STLFormula> c)
+        : kind(k), atom(std::move(p)), interval(std::move(i)), children(std::move(c)), horizon(0) {
+        for (const auto& child : children) { horizon = max(horizon, child.horizon()); }
+        if (interval) { horizon = horizon + interval->upper(); }
+    }
 };
 
 STLFormula::STLFormula(std::shared_ptr<const Node> node) : _node(std::move(node)) {}
@@ -57,18 +67,20 @@ const STLTimeInterval& STLFormula::interval() const { return _node->interval.val
 const void* STLFormula::node_identity() const { return _node.get(); }
 Set<Identifier> STLFormula::variables() const {
     Set<Identifier> result;
-    if (kind() == STLFormulaKind::Atom) { return atomic_predicate().variables(); }
-    for (SizeType i = 0; i < arity(); ++i) {
-        for (const auto& name : child(i).variables()) { result.insert(name); }
+    std::set<const void*> visited;
+    std::vector<STLFormula> pending{*this};
+    while (!pending.empty()) {
+        const auto f = pending.back();
+        pending.pop_back();
+        if (!visited.insert(f.node_identity()).second) { continue; }
+        if (f.kind() == STLFormulaKind::Atom) {
+            for (const auto& name : f.atomic_predicate().variables()) { result.insert(name); }
+        }
+        for (SizeType i = 0; i < f.arity(); ++i) { pending.push_back(f.child(i)); }
     }
     return result;
 }
-Rational STLFormula::horizon() const {
-    Rational h(0);
-    for (SizeType i = 0; i < arity(); ++i) { h = max(h, child(i).horizon()); }
-    if (_node->interval) { h = h + interval().upper(); }
-    return h;
-}
+Rational STLFormula::horizon() const { return _node->horizon; }
 
 STLFormula truth() { return STLFormula(true); }
 STLFormula falsity() { return STLFormula(false); }
@@ -90,37 +102,65 @@ Bool temporal(STLFormulaKind k) {
     return k == STLFormulaKind::Always || k == STLFormulaKind::Eventually ||
            k == STLFormulaKind::Until || k == STLFormulaKind::Release;
 }
-STLFormula nnf(const STLFormula& f, Bool negated) {
-    switch (f.kind()) {
-        case STLFormulaKind::TrueConstant: return negated ? falsity() : truth();
-        case STLFormulaKind::FalseConstant: return negated ? truth() : falsity();
-        case STLFormulaKind::Atom: return negated ? predicate(f.atomic_predicate().complement()) : f;
-        case STLFormulaKind::Not: return nnf(f.child(0), !negated);
-        case STLFormulaKind::And: return negated ? nnf(f.child(0), true) || nnf(f.child(1), true)
-                                                : nnf(f.child(0), false) && nnf(f.child(1), false);
-        case STLFormulaKind::Or: return negated ? nnf(f.child(0), true) && nnf(f.child(1), true)
-                                               : nnf(f.child(0), false) || nnf(f.child(1), false);
-        case STLFormulaKind::Always: return negated ? F(nnf(f.child(0), true), f.interval()) : G(nnf(f.child(0), false), f.interval());
-        case STLFormulaKind::Eventually: return negated ? G(nnf(f.child(0), true), f.interval()) : F(nnf(f.child(0), false), f.interval());
-        case STLFormulaKind::Until: return negated ? R(nnf(f.child(0), true), nnf(f.child(1), true), f.interval())
-                                                 : U(nnf(f.child(0), false), nnf(f.child(1), false), f.interval());
-        case STLFormulaKind::Release: return negated ? U(nnf(f.child(0), true), nnf(f.child(1), true), f.interval())
-                                                   : R(nnf(f.child(0), false), nnf(f.child(1), false), f.interval());
-        default: throw std::logic_error("Unknown STL formula node");
+// Each source node can appear under either polarity. Cache separately so
+// negation does not destroy sharing or conflate distinct transformations.
+class NormalForm {
+    std::map<const void*, STLFormula> _positive;
+    std::map<const void*, STLFormula> _negative;
+
+    STLFormula compute(const STLFormula& f, bool negated) {
+        switch (f.kind()) {
+            case STLFormulaKind::TrueConstant: return negated ? falsity() : truth();
+            case STLFormulaKind::FalseConstant: return negated ? truth() : falsity();
+            case STLFormulaKind::Atom: return negated ? predicate(f.atomic_predicate().complement()) : f;
+            case STLFormulaKind::Not: return transform(f.child(0), !negated);
+            case STLFormulaKind::And: return negated ? transform(f.child(0), true) || transform(f.child(1), true)
+                                                    : transform(f.child(0), false) && transform(f.child(1), false);
+            case STLFormulaKind::Or: return negated ? transform(f.child(0), true) && transform(f.child(1), true)
+                                                   : transform(f.child(0), false) || transform(f.child(1), false);
+            case STLFormulaKind::Always: return negated ? F(transform(f.child(0), true), f.interval()) : G(transform(f.child(0), false), f.interval());
+            case STLFormulaKind::Eventually: return negated ? G(transform(f.child(0), true), f.interval()) : F(transform(f.child(0), false), f.interval());
+            case STLFormulaKind::Until: return negated ? R(transform(f.child(0), true), transform(f.child(1), true), f.interval())
+                                                       : U(transform(f.child(0), false), transform(f.child(1), false), f.interval());
+            case STLFormulaKind::Release: return negated ? U(transform(f.child(0), true), transform(f.child(1), true), f.interval())
+                                                         : R(transform(f.child(0), false), transform(f.child(1), false), f.interval());
+            default: throw std::logic_error("Unknown STL formula node");
+        }
     }
-}
+
+  public:
+    STLFormula transform(const STLFormula& f, bool negated) {
+        auto& cache = negated ? _negative : _positive;
+        const auto found = cache.find(f.node_identity());
+        if (found != cache.end()) { return found->second; }
+        return cache.emplace(f.node_identity(), compute(f, negated)).first->second;
+    }
+};
 } // namespace
 Bool identical(const STLFormula& a, const STLFormula& b) {
-    if (a.node_identity() == b.node_identity()) { return true; }
-    if (a.kind() != b.kind() || a.arity() != b.arity()) { return false; }
-    if (a.kind() == STLFormulaKind::Atom) { return identical(a.atomic_predicate(), b.atomic_predicate()); }
-    if (temporal(a.kind()) && !(a.interval() == b.interval())) { return false; }
-    for (SizeType i = 0; i < a.arity(); ++i) {
-        if (!identical(a.child(i), b.child(i))) { return false; }
+    std::map<const void*, std::set<const void*>> visited;
+    std::vector<std::pair<STLFormula, STLFormula>> pending{{a, b}};
+    while (!pending.empty()) {
+        const auto pair = pending.back();
+        pending.pop_back();
+        const auto& lhs = pair.first;
+        const auto& rhs = pair.second;
+        if (lhs.node_identity() == rhs.node_identity()) { continue; }
+        if (!visited[lhs.node_identity()].insert(rhs.node_identity()).second) { continue; }
+        if (lhs.kind() != rhs.kind() || lhs.arity() != rhs.arity()) { return false; }
+        if (lhs.kind() == STLFormulaKind::Atom) {
+            if (!identical(lhs.atomic_predicate(), rhs.atomic_predicate())) { return false; }
+        }
+        if (temporal(lhs.kind())) {
+            if (!(lhs.interval() == rhs.interval())) { return false; }
+        }
+        for (SizeType i = 0; i < lhs.arity(); ++i) {
+            pending.emplace_back(lhs.child(i), rhs.child(i));
+        }
     }
     return true;
 }
-STLFormula negation_normal_form(const STLFormula& f) { return nnf(f, false); }
+STLFormula negation_normal_form(const STLFormula& f) { return NormalForm().transform(f, false); }
 std::ostream& operator<<(std::ostream& os, const STLFormula& f) {
     switch (f.kind()) {
         case STLFormulaKind::TrueConstant: return os << "true";
