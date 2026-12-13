@@ -25,11 +25,11 @@
  *  @brief Semantic and numerical tests of STL formula.
  */
 
+#include <sstream>
+#include <stdexcept>
+
 #include "ariadne-stl.hpp"
 #include "ariadne-testing.hpp"
-
-#include <stdexcept>
-#include <sstream>
 
 using namespace Ariadne;
 

@@ -25,10 +25,10 @@
  *  @brief Tests of approximate and rigorous continuous-time STL semantics.
  */
 
+#include <stdexcept>
+
 #include "ariadne-stl.hpp"
 #include "ariadne-testing.hpp"
-
-#include <stdexcept>
 
 using namespace Ariadne;
 
@@ -72,9 +72,7 @@ class Fixture : public Ariadne::Testing::ContextFixture {
         RealVariable x("x");
         RealSpace sp({x});
         FunctionalContinuousTimeSignal<ApproximateTag> a(sp, time_range(0, 2), point_at);
-        FunctionalContinuousTimeSignal<ValidatedTag> v(sp, time_range(0, 2),
-            [](const Rational& t) { return interval_set(t, t); },
-            [](const RationalInterval& t) { return interval_set(t.lower_bound(), t.upper_bound()); });
+        FunctionalContinuousTimeSignal<ValidatedTag> v(sp, time_range(0, 2), [](const Rational& t) { return interval_set(t, t); }, [](const RationalInterval& t) { return interval_set(t.lower_bound(), t.upper_bound()); });
         const STLContinuousMonitorOptions options(Rational(1, 2));
         const auto p = predicate(RealExpression(x) >= 0);
         const auto strict = predicate(RealExpression(x) > 0);
@@ -101,9 +99,8 @@ class Fixture : public Ariadne::Testing::ContextFixture {
         RealVariable x("x");
         RealSpace sp({x});
         FunctionalContinuousTimeSignal<ApproximateTag> a(sp, time_range(0, 1),
-            [](const Rational& t) { return point_at(dip(t)); });
-        FunctionalContinuousTimeSignal<ValidatedTag> v(sp, time_range(0, 1),
-            [](const Rational& t) { return interval_set(dip(t), dip(t)); }, dip_range);
+                                                         [](const Rational& t) { return point_at(dip(t)); });
+        FunctionalContinuousTimeSignal<ValidatedTag> v(sp, time_range(0, 1), [](const Rational& t) { return interval_set(dip(t), dip(t)); }, dip_range);
         const auto safe = predicate(RealExpression(x) > 0);
         const auto avoid = G(safe, {0, 1});
         const auto reach = F(!safe, {0, 1});
@@ -126,9 +123,7 @@ class Fixture : public Ariadne::Testing::ContextFixture {
     void test_until_between_grid_points() {
         RealVariable x("x");
         RealSpace sp({x});
-        FunctionalContinuousTimeSignal<ValidatedTag> v(sp, time_range(0, 1),
-            [](const Rational& t) { return interval_set(t, t); },
-            [](const RationalInterval& t) { return interval_set(t.lower_bound(), t.upper_bound()); });
+        FunctionalContinuousTimeSignal<ValidatedTag> v(sp, time_range(0, 1), [](const Rational& t) { return interval_set(t, t); }, [](const RationalInterval& t) { return interval_set(t.lower_bound(), t.upper_bound()); });
         // The inclusive prefix margin is 1-t and the goal margin is t.
         // Their minimum has its maximum 1/2 at the interior witness t=1/2.
         auto safe = predicate(RealExpression(x) < 1);
@@ -149,9 +144,7 @@ class Fixture : public Ariadne::Testing::ContextFixture {
         RealSpace sp({x});
         // Family containing the two constant trajectories x=-1 and x=1.
         // Every enclosure intersects the goal, but not every trajectory reaches it.
-        FunctionalContinuousTimeSignal<ValidatedTag> v(sp, time_range(0, 2),
-            [](const Rational&) { return interval_set(-1, 1); },
-            [](const RationalInterval&) { return interval_set(-1, 1); });
+        FunctionalContinuousTimeSignal<ValidatedTag> v(sp, time_range(0, 2), [](const Rational&) { return interval_set(-1, 1); }, [](const RationalInterval&) { return interval_set(-1, 1); });
         auto p = predicate(RealExpression(x) > 0);
         const STLContinuousMonitorOptions options(Rational(1, 2));
         auto f = F(p, {0, 2});
@@ -169,17 +162,32 @@ class Fixture : public Ariadne::Testing::ContextFixture {
         FunctionalContinuousTimeSignal<ApproximateTag> a(sp, time_range(0, 2), point_at);
         auto f = G(predicate(RealExpression(x) >= 0), {0, 2});
         Bool rejected = false;
-        try { (void)robustness(f, a, Rational(1)); } catch (const std::invalid_argument&) { rejected = true; }
+        try {
+            (void)robustness(f, a, Rational(1));
+        } catch (const std::invalid_argument&) {
+            rejected = true;
+        }
         ARIADNE_TESTING_PROVE(rejected);
         rejected = false;
-        try { (void)STLContinuousMonitorOptions(Rational(0)); } catch (const std::invalid_argument&) { rejected = true; }
+        try {
+            (void)STLContinuousMonitorOptions(Rational(0));
+        } catch (const std::invalid_argument&) {
+            rejected = true;
+        }
         ARIADNE_TESTING_PROVE(rejected);
         rejected = false;
-        try { (void)STLContinuousMonitorOptions(Rational(1), 0); } catch (const std::invalid_argument&) { rejected = true; }
+        try {
+            (void)STLContinuousMonitorOptions(Rational(1), 0);
+        } catch (const std::invalid_argument&) {
+            rejected = true;
+        }
         ARIADNE_TESTING_PROVE(rejected);
         rejected = false;
-        try { (void)robustness(f, a, Rational(0), STLContinuousMonitorOptions(Rational(1), 1)); }
-        catch (const std::runtime_error&) { rejected = true; }
+        try {
+            (void)robustness(f, a, Rational(0), STLContinuousMonitorOptions(Rational(1), 1));
+        } catch (const std::runtime_error&) {
+            rejected = true;
+        }
         ARIADNE_TESTING_PROVE(rejected);
     }
 };

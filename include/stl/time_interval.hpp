@@ -28,8 +28,8 @@
 #ifndef ARIADNE_STL_TIME_INTERVAL_HPP
 #define ARIADNE_STL_TIME_INTERVAL_HPP
 
-#include <stdexcept>
 #include <ostream>
+#include <stdexcept>
 
 #include "numeric/rational.hpp"
 

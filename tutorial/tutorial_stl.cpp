@@ -25,9 +25,9 @@
  *  @brief Monitor sampled reach-avoid and continuous-time safety specifications.
  */
 
-#include "ariadne-stl.hpp"
-
 #include <iostream>
+
+#include "ariadne-stl.hpp"
 
 using namespace Ariadne;
 
@@ -51,7 +51,7 @@ int main() {
     std::cout << "Sampled robustness: " << robustness(specification, signal, 0) << '\n';
     const STLSmoothSemantics smooth_semantics(Rational(10));
     std::cout << "Sampled smooth robustness: " << robustness(specification, signal, 0, smooth_semantics) << '\n';
-    for (const auto& entry : robustness_gradient(specification, signal, 0, smooth_semantics)) {
+    for (const auto& entry: robustness_gradient(specification, signal, 0, smooth_semantics)) {
         std::cout << "Sensitivity at delay " << entry.first << ": " << entry.second << '\n';
     }
     // A separate exact trajectory x(t)=t on [0,2].
@@ -71,7 +71,7 @@ int main() {
     std::cout << "Continuous robustness: " << robustness(property, continuous, Rational(0), options) << '\n';
     std::cout << "Smooth grid robustness: " << robustness(property, continuous, Rational(0), smooth_semantics, options) << '\n';
     std::cout << "Smoothing enclosure on grid: " << smooth_robustness_enclosure(property, continuous, Rational(0), smooth_semantics, options) << '\n';
-    for (const auto& entry : robustness_gradient(property, continuous, Rational(0), smooth_semantics, options)) {
+    for (const auto& entry: robustness_gradient(property, continuous, Rational(0), smooth_semantics, options)) {
         std::cout << "Validated grid sensitivity at delay " << entry.first << ": " << entry.second << '\n';
     }
 }

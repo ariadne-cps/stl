@@ -25,12 +25,12 @@
  *  @brief Analytic and numerical tests of smooth STL sensitivities.
  */
 
-#include "ariadne-stl.hpp"
-#include "ariadne-testing.hpp"
-
 #include <cmath>
 #include <stdexcept>
 #include <vector>
+
+#include "ariadne-stl.hpp"
+#include "ariadne-testing.hpp"
 
 using namespace Ariadne;
 
@@ -74,7 +74,7 @@ class Fixture : public Ariadne::Testing::ContextFixture {
         }
         const auto p = predicate(RealExpression(x) >= 0);
         const STLSmoothSemantics semantics(2);
-        for (const auto& f : {F(p, {0, 2}), G(p, {0, 2})}) {
+        for (const auto& f: {F(p, {0, 2}), G(p, {0, 2})}) {
             const auto grad = robustness_gradient(f, a, 2, semantics);
             const auto bounds = robustness_gradient(f, v, 2, semantics);
             ARIADNE_TESTING_PROVE(grad.size() == 2);
@@ -114,7 +114,7 @@ class Fixture : public Ariadne::Testing::ContextFixture {
         v.append(1, {FloatDPBounds(0.25_x, dp)});
         v.append(2, {FloatDPBounds(1, dp)});
         v.append(3, {FloatDPBounds(0.75_x, dp)});
-        for (const auto& formula : {f, dual}) {
+        for (const auto& formula: {f, dual}) {
             const auto grad = robustness_gradient(formula, signal, 0, semantics);
             const auto validated = robustness_gradient(formula, v, 0, semantics);
             ARIADNE_TESTING_PROVE(grad.size() == validated.size());
@@ -127,8 +127,10 @@ class Fixture : public Ariadne::Testing::ContextFixture {
                 const double high = robustness(formula, make_signal(plus), 0, semantics).raw().get_d();
                 const double low = robustness(formula, make_signal(minus), 0, semantics).raw().get_d();
                 double sensitivity = 0;
-                for (const auto& entry : grad) {
-                    if (entry.first == Rational(k)) { sensitivity = entry.second[0].raw().get_d(); }
+                for (const auto& entry: grad) {
+                    if (entry.first == Rational(k)) {
+                        sensitivity = entry.second[0].raw().get_d();
+                    }
                 }
                 ARIADNE_TESTING_PROVE(std::abs(sensitivity - (high - low) / (2 * epsilon)) < 1e-7);
             }
@@ -156,9 +158,8 @@ class Fixture : public Ariadne::Testing::ContextFixture {
         };
         const RationalInterval domain(Rational(0), Rational(2));
         FunctionalContinuousTimeSignal<ApproximateTag> a(sp, domain,
-            [](const Rational&) { return FloatDPApproximationPoint(Vector<FloatDPApproximation>{FloatDPApproximation(1, dp)}); });
-        FunctionalContinuousTimeSignal<ValidatedTag> b(sp, domain,
-            [box](const Rational&) { return box(); }, [box](const RationalInterval&) { return box(); });
+                                                         [](const Rational&) { return FloatDPApproximationPoint(Vector<FloatDPApproximation>{FloatDPApproximation(1, dp)}); });
+        FunctionalContinuousTimeSignal<ValidatedTag> b(sp, domain, [box](const Rational&) { return box(); }, [box](const RationalInterval&) { return box(); });
         const auto p = predicate(RealExpression(x) >= 0);
         const auto f = F(p, {0, 1});
         const STLContinuousMonitorOptions grid(Rational(1, 2));
@@ -174,14 +175,25 @@ class Fixture : public Ariadne::Testing::ContextFixture {
             ARIADNE_TESTING_PROVE(bounds[i].second[0].upper_raw() >= target.upper_raw());
         }
         Bool rejected = false;
-        try { (void)robustness_gradient(truth(), a, Rational(0), semantics); } catch (const std::domain_error&) { rejected = true; }
+        try {
+            (void)robustness_gradient(truth(), a, Rational(0), semantics);
+        } catch (const std::domain_error&) {
+            rejected = true;
+        }
         ARIADNE_TESTING_PROVE(rejected);
         rejected = false;
-        try { (void)robustness_gradient(f, a, Rational(2), semantics, grid); } catch (const std::invalid_argument&) { rejected = true; }
+        try {
+            (void)robustness_gradient(f, a, Rational(2), semantics, grid);
+        } catch (const std::invalid_argument&) {
+            rejected = true;
+        }
         ARIADNE_TESTING_PROVE(rejected);
         rejected = false;
-        try { (void)robustness_gradient(f, a, Rational(0), semantics, STLContinuousMonitorOptions(Rational(1), 1)); }
-        catch (const std::runtime_error&) { rejected = true; }
+        try {
+            (void)robustness_gradient(f, a, Rational(0), semantics, STLContinuousMonitorOptions(Rational(1), 1));
+        } catch (const std::runtime_error&) {
+            rejected = true;
+        }
         ARIADNE_TESTING_PROVE(rejected);
     }
     void test_extreme_scaled_difference() {
@@ -199,7 +211,7 @@ class Fixture : public Ariadne::Testing::ContextFixture {
         v.append(1, {FloatDPBounds(magnitude, dp)});
         const auto p = predicate(RealExpression(x) >= 0);
         const double small_weight = 1.0 / (1.0 + std::exp(4.0));
-        for (const auto& f : {F(p, {0, 1}), G(p, {0, 1})}) {
+        for (const auto& f: {F(p, {0, 1}), G(p, {0, 1})}) {
             const bool maximum = f.kind() == STLFormulaKind::Eventually;
             const auto g = robustness_gradient(f, a, 0, semantics);
             const auto enclosure = robustness_gradient(f, v, 0, semantics);
@@ -225,12 +237,13 @@ class Fixture : public Ariadne::Testing::ContextFixture {
         auto f = predicate(RealExpression(x) >= 0);
         // Every duplicated soft maximum adds log(2)/beta to its input.
         // Its derivative is identically one, regardless of state uncertainty.
-        for (int i = 0; i < 20; ++i) { f = f || f; }
+        for (int i = 0; i < 20; ++i) {
+            f = f || f;
+        }
         const auto g = robustness_gradient(f, signal, 0, STLSmoothSemantics(1));
         ARIADNE_TESTING_PROVE(g.size() == 1);
         ARIADNE_TESTING_EXPECT_SAME(g[0].second[0], FloatDPBounds(1, dp));
     }
-
 };
 
 int main(int argc, char** argv) {

@@ -25,11 +25,11 @@
  *  @brief Tests of approximate and validated smooth STL robustness.
  */
 
-#include "ariadne-stl.hpp"
-#include "ariadne-testing.hpp"
-
 #include <cmath>
 #include <stdexcept>
+
+#include "ariadne-stl.hpp"
+#include "ariadne-testing.hpp"
 
 using namespace Ariadne;
 
@@ -154,13 +154,11 @@ class Fixture : public Ariadne::Testing::ContextFixture {
         RealSpace sp({x});
         const RationalInterval domain(Rational(0), Rational(2));
         FunctionalContinuousTimeSignal<ApproximateTag> a(sp, domain,
-            [](const Rational&) { return FloatDPApproximationPoint(Vector<FloatDPApproximation>{FloatDPApproximation(1, dp)}); });
+                                                         [](const Rational&) { return FloatDPApproximationPoint(Vector<FloatDPApproximation>{FloatDPApproximation(1, dp)}); });
         const auto enclosure = []() {
             return stl_compact_set(FloatDPExactBox{FloatDPExactInterval(FloatDP(1, dp), FloatDP(2, dp))});
         };
-        FunctionalContinuousTimeSignal<ValidatedTag> v(sp, domain,
-            [enclosure](const Rational&) { return enclosure(); },
-            [enclosure](const RationalInterval&) { return enclosure(); });
+        FunctionalContinuousTimeSignal<ValidatedTag> v(sp, domain, [enclosure](const Rational&) { return enclosure(); }, [enclosure](const RationalInterval&) { return enclosure(); });
         const auto p = predicate(RealExpression(x) >= 0);
         const auto f = F(p, {0, 1});
         const STLSmoothSemantics options(1);
@@ -176,14 +174,25 @@ class Fixture : public Ariadne::Testing::ContextFixture {
         ARIADNE_TESTING_PROVE(bounds.upper_raw().get_d() > 3.09);
         ARIADNE_TESTING_PROVE(bounds.upper_raw().get_d() < 3.10);
         Bool rejected = false;
-        try { (void)robustness(f, a, Rational(2), options, grid); } catch (const std::invalid_argument&) { rejected = true; }
+        try {
+            (void)robustness(f, a, Rational(2), options, grid);
+        } catch (const std::invalid_argument&) {
+            rejected = true;
+        }
         ARIADNE_TESTING_PROVE(rejected);
         rejected = false;
-        try { (void)robustness(f, a, Rational(0), options, STLContinuousMonitorOptions(Rational(1), 1)); }
-        catch (const std::runtime_error&) { rejected = true; }
+        try {
+            (void)robustness(f, a, Rational(0), options, STLContinuousMonitorOptions(Rational(1), 1));
+        } catch (const std::runtime_error&) {
+            rejected = true;
+        }
         ARIADNE_TESTING_PROVE(rejected);
         rejected = false;
-        try { (void)STLSmoothSemantics(Rational(0)); } catch (const std::invalid_argument&) { rejected = true; }
+        try {
+            (void)STLSmoothSemantics(Rational(0));
+        } catch (const std::invalid_argument&) {
+            rejected = true;
+        }
         ARIADNE_TESTING_PROVE(rejected);
     }
     void test_extreme_scaled_difference() {
@@ -200,7 +209,7 @@ class Fixture : public Ariadne::Testing::ContextFixture {
         const auto p = predicate(RealExpression(x) >= 0);
         const double expected = 1.0 + std::log1p(std::exp(-4.0)) / 2.0;
         const auto reference = FloatDPBounds(1, dp) + softplus(FloatDPBounds(-4, dp)) / FloatDPBounds(2, dp);
-        for (const auto& f : {F(p, {0, 1}), G(p, {0, 1})}) {
+        for (const auto& f: {F(p, {0, 1}), G(p, {0, 1})}) {
             const bool maximum = f.kind() == STLFormulaKind::Eventually;
             const auto value = robustness(f, a, 0, semantics) / FloatDPApproximation(magnitude, dp);
             const auto bounds = robustness(f, v, 0, semantics) / FloatDPBounds(magnitude, dp);
@@ -213,7 +222,6 @@ class Fixture : public Ariadne::Testing::ContextFixture {
             ARIADNE_TESTING_PROVE(std::abs(bounds.upper_raw().get_d() - expected_signed) < 1e-12);
         }
     }
-
 };
 
 int main(int argc, char** argv) {

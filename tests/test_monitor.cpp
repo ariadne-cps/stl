@@ -25,11 +25,11 @@
  *  @brief Semantic and numerical tests of STL monitor.
  */
 
+#include <sstream>
+#include <stdexcept>
+
 #include "ariadne-stl.hpp"
 #include "ariadne-testing.hpp"
-
-#include <stdexcept>
-#include <sstream>
 
 using namespace Ariadne;
 
@@ -48,7 +48,11 @@ class Fixture : public Ariadne::Testing::ContextFixture {
         ARIADNE_TESTING_PROVE(satisfaction_trace(f, v).empty());
         ARIADNE_TESTING_PROVE(robustness_trace(f, v).empty());
         Bool rejected = false;
-        try { (void)satisfies(f, s, 0); } catch (const std::invalid_argument&) { rejected = true; }
+        try {
+            (void)satisfies(f, s, 0);
+        } catch (const std::invalid_argument&) {
+            rejected = true;
+        }
         ARIADNE_TESTING_PROVE(rejected);
         s.append(0, {FloatDPApproximation(1, dp)});
         v.append(0, {FloatDPBounds(1, dp)});
@@ -61,7 +65,9 @@ class Fixture : public Ariadne::Testing::ContextFixture {
     void test_classical() {
         RealVariable x("x");
         STLSampledSignal s(RealSpace({x}));
-        for (int i = 0; i < 4; ++i) { s.append(i, {FloatDPApproximation(i - 1, dp)}); }
+        for (int i = 0; i < 4; ++i) {
+            s.append(i, {FloatDPApproximation(i - 1, dp)});
+        }
         auto p = predicate(RealExpression(x) >= 0);
         auto strict = predicate(RealExpression(x) > 0);
         ARIADNE_TESTING_PROVE(!satisfies(G(p, {0, 3}), s, 0));
@@ -110,10 +116,18 @@ class Fixture : public Ariadne::Testing::ContextFixture {
         ARIADNE_TESTING_PROVE(!satisfies(F(p, {1, 1}), s, 0));
         ARIADNE_TESTING_PROVE(satisfies(G(p, {1, 1}), s, 0));
         Bool rejected = false;
-        try { (void)robustness(F(p, {0, 3}), s, 0); } catch (const std::invalid_argument&) { rejected = true; }
+        try {
+            (void)robustness(F(p, {0, 3}), s, 0);
+        } catch (const std::invalid_argument&) {
+            rejected = true;
+        }
         ARIADNE_TESTING_PROVE(rejected);
         rejected = false;
-        try { (void)satisfies(p, s, 1); } catch (const std::invalid_argument&) { rejected = true; }
+        try {
+            (void)satisfies(p, s, 1);
+        } catch (const std::invalid_argument&) {
+            rejected = true;
+        }
         ARIADNE_TESTING_PROVE(rejected);
     }
     void test_validated() {

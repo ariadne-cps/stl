@@ -25,16 +25,15 @@
  *  @brief Shared temporal traversal and independent quantitative aggregation policies.
  */
 
-#include "stl/gradient.hpp"
-
-#include "function/taylor_model.hpp"
-
 #include <limits>
 #include <map>
 #include <optional>
 #include <stdexcept>
 #include <type_traits>
 #include <utility>
+
+#include "function/taylor_model.hpp"
+#include "stl/gradient.hpp"
 
 namespace Ariadne {
 
@@ -50,7 +49,9 @@ STLContinuousMonitorOptions::STLContinuousMonitorOptions(Rational maximum_step, 
 
 STLSmoothSemantics::STLSmoothSemantics(Rational beta)
     : _beta(beta) {
-    if (!is_finite(beta) || beta <= 0) { throw std::invalid_argument("STL smoothing requires finite positive beta"); }
+    if (!is_finite(beta) || beta <= 0) {
+        throw std::invalid_argument("STL smoothing requires finite positive beta");
+    }
     const FloatDPBounds b(beta, dp);
     if (!is_finite(b.upper_raw()) || b.lower_raw() <= 0) {
         throw std::invalid_argument("STL smoothing beta is outside the positive FloatDP range");
@@ -59,43 +60,58 @@ STLSmoothSemantics::STLSmoothSemantics(Rational beta)
 
 namespace {
 
-enum class STLSmoothMode { LowerRobustness, UpperRobustness, Conventional };
+enum class STLSmoothMode { LowerRobustness,
+                           UpperRobustness,
+                           Conventional };
 
 STLSmoothMode dual_mode(STLSmoothMode mode) {
     switch (mode) {
-        case STLSmoothMode::LowerRobustness: return STLSmoothMode::UpperRobustness;
-        case STLSmoothMode::UpperRobustness: return STLSmoothMode::LowerRobustness;
-        case STLSmoothMode::Conventional: return mode;
-        default: throw std::logic_error("Unknown STL smooth semantics");
+        case STLSmoothMode::LowerRobustness:
+            return STLSmoothMode::UpperRobustness;
+        case STLSmoothMode::UpperRobustness:
+            return STLSmoothMode::LowerRobustness;
+        case STLSmoothMode::Conventional:
+            return mode;
+        default:
+            throw std::logic_error("Unknown STL smooth semantics");
     }
 }
 
-
-template<class P> struct StandardTraits;
-template<> struct StandardTraits<ApproximateTag> {
+template<class P>
+struct StandardTraits;
+template<>
+struct StandardTraits<ApproximateTag> {
     using Truth = Bool;
     static Truth classify(const FloatDPApproximation& x, Bool strict) {
-        if (is_nan(x.raw())) { throw std::domain_error("Undefined STL predicate value"); }
+        if (is_nan(x.raw())) {
+            throw std::domain_error("Undefined STL predicate value");
+        }
         return strict ? x.raw() > 0 : x.raw() >= 0;
     }
 };
-template<> struct StandardTraits<ValidatedTag> {
+template<>
+struct StandardTraits<ValidatedTag> {
     using Truth = ValidatedKleenean;
     static Truth classify(const FloatDPBounds& x, Bool strict) {
         if (is_nan(x.lower_raw()) || is_nan(x.upper_raw()) || x.lower_raw() > x.upper_raw()) {
             throw std::domain_error("Undefined STL predicate enclosure");
         }
-        if (strict ? x.lower_raw() > 0 : x.lower_raw() >= 0) { return Truth(true); }
-        if (strict ? x.upper_raw() <= 0 : x.upper_raw() < 0) { return Truth(false); }
+        if (strict ? x.lower_raw() > 0 : x.lower_raw() >= 0) {
+            return Truth(true);
+        }
+        if (strict ? x.upper_raw() <= 0 : x.upper_raw() < 0) {
+            return Truth(false);
+        }
         return Truth(LogicalValue::INDETERMINATE);
     }
 };
 
-
 template<class X>
 void check_margin(const X& x) {
     if constexpr (Same<X, FloatDPApproximation>) {
-        if (is_nan(x.raw())) { throw std::domain_error("Undefined STL smooth robustness"); }
+        if (is_nan(x.raw())) {
+            throw std::domain_error("Undefined STL smooth robustness");
+        }
     } else {
         if (is_nan(x.lower_raw()) || is_nan(x.upper_raw()) || x.lower_raw() > x.upper_raw()) {
             throw std::domain_error("Undefined STL smooth robustness enclosure");
@@ -133,7 +149,9 @@ X smooth_max_endpoints(const FloatDP& a, const FloatDP& b, const X& beta) {
     const FloatDP hi = a < b ? b : a;
     const FloatDP lo = a < b ? a : b;
     // Extended-real identities avoid infinity minus infinity.
-    if (is_inf(hi) || is_inf(lo)) { return X(hi); }
+    if (is_inf(hi) || is_inf(lo)) {
+        return X(hi);
+    }
     return X(hi) + softplus(scaled_difference(lo, hi, beta)) / beta;
 }
 
@@ -175,7 +193,9 @@ class SmoothArithmetic {
     }
 
     SizeType record(std::vector<Edge> edges) {
-        for (const auto& edge : edges) { check_margin(edge.second); }
+        for (const auto& edge: edges) {
+            check_margin(edge.second);
+        }
         const SizeType i = _tape.size();
         _tape.push_back(std::move(edges));
         return i;
@@ -188,20 +208,31 @@ class SmoothArithmetic {
     Value constant(const X& x) const { return {x, inactive}; }
 
     Value leaf(const X& x) {
-        if (!_record) { return constant(x); }
-        if (!finite(x)) { throw std::domain_error("STL smooth gradient requires finite atomic margins"); }
+        if (!_record) {
+            return constant(x);
+        }
+        if (!finite(x)) {
+            throw std::domain_error("STL smooth gradient requires finite atomic margins");
+        }
         return {x, record({})};
     }
 
     Value negate(const Value& a) {
         const X result = -a.margin;
-        if (a.node == inactive) { return constant(result); }
-        return {result, record({{a.node, X(-1, dp)}})};
+        if (a.node == inactive) {
+            return constant(result);
+        }
+        return {
+            result, record({{a.node, X(-1, dp)}}
+             )
+        };
     }
 
     Value maximum(const Value& a, const Value& b, const X& beta) {
         const X result = smooth_max_pair(a.margin, b.margin, beta);
-        if (!_record) { return constant(result); }
+        if (!_record) {
+            return constant(result);
+        }
         const bool fa = finite(a.margin);
         const bool fb = finite(b.margin);
         if (!fa || !fb) {
@@ -209,15 +240,23 @@ class SmoothArithmetic {
             if ((!fa && a.node != inactive) || (!fb && b.node != inactive)) {
                 throw std::domain_error("Nonfinite STL smooth gradient intermediate");
             }
-            if (fa && finite(result)) { return {result, a.node}; }
-            if (fb && finite(result)) { return {result, b.node}; }
+            if (fa && finite(result)) {
+                return {result, a.node};
+            }
+            if (fb && finite(result)) {
+                return {result, b.node};
+            }
             return constant(result);
         }
-        if (!finite(result)) { throw std::domain_error("Nonfinite STL smooth gradient intermediate"); }
+        if (!finite(result)) {
+            throw std::domain_error("Nonfinite STL smooth gradient intermediate");
+        }
         // If both arguments are the very same recorded expression, the
         // sum of their local weights is identically one, even for uncertain
         // margins. Preserve that correlation instead of interval-summing.
-        if (a.node != inactive && a.node == b.node) { return {result, a.node}; }
+        if (a.node != inactive && a.node == b.node) {
+            return {result, a.node};
+        }
         std::vector<Edge> edges;
         if (a.node != inactive) {
             edges.emplace_back(a.node, smooth_weight(a.margin, b.margin, beta));
@@ -225,7 +264,9 @@ class SmoothArithmetic {
         if (b.node != inactive) {
             edges.emplace_back(b.node, smooth_weight(b.margin, a.margin, beta));
         }
-        if (edges.empty()) { return constant(result); }
+        if (edges.empty()) {
+            return constant(result);
+        }
         return {result, record(std::move(edges))};
     }
 
@@ -234,12 +275,16 @@ class SmoothArithmetic {
     }
 
     std::vector<X> adjoints(const Value& root) const {
-        if (!finite(root.margin)) { throw std::domain_error("STL smooth gradient requires finite robustness"); }
+        if (!finite(root.margin)) {
+            throw std::domain_error("STL smooth gradient requires finite robustness");
+        }
         std::vector<X> result(_tape.size(), X(0, dp));
-        if (root.node == inactive) { return result; }
+        if (root.node == inactive) {
+            return result;
+        }
         result[root.node] = X(1, dp);
         for (SizeType i = _tape.size(); i > 0; --i) {
-            for (const auto& edge : _tape[i - 1]) {
+            for (const auto& edge: _tape[i - 1]) {
                 result[edge.first] += result[i - 1] * edge.second;
                 check_margin(result[edge.first]);
             }
@@ -268,8 +313,11 @@ class SmoothAggregate {
     void add(const Value& value) {
         check_margin(value.margin);
         const Value term = _minimum ? _arithmetic.negate(value) : value;
-        if (_count == 0) { _sum = term; }
-        else { _sum = _arithmetic.maximum(_sum, term, _beta); }
+        if (_count == 0) {
+            _sum = term;
+        } else {
+            _sum = _arithmetic.maximum(_sum, term, _beta);
+        }
         ++_count;
         check_margin(_sum.margin);
     }
@@ -291,7 +339,10 @@ class StandardPolicy {
   public:
     using X = typename STLSignalTraits<P>::ScalarType;
     using Truth = typename StandardTraits<P>::Truth;
-    struct Value { Truth satisfaction; X margin; };
+    struct Value {
+        Truth satisfaction;
+        X margin;
+    };
     static constexpr bool cover_cells = true;
 
     explicit StandardPolicy(const STLStandardSemantics&) {}
@@ -303,13 +354,16 @@ class StandardPolicy {
     }
     static Value negate(const Value& a) { return {!a.satisfaction, -a.margin}; }
     static Value combine(const Value& a, const Value& b, bool minimum) {
-        if (minimum) { return {a.satisfaction && b.satisfaction, min(a.margin, b.margin)}; }
+        if (minimum) {
+            return {a.satisfaction && b.satisfaction, min(a.margin, b.margin)};
+        }
         return {a.satisfaction || b.satisfaction, max(a.margin, b.margin)};
     }
 
     class Aggregate {
         bool _minimum;
         Value _value;
+
       public:
         Aggregate(const StandardPolicy&, STLSmoothMode, bool minimum)
             : _minimum(minimum), _value(constant(minimum)) {}
@@ -319,9 +373,11 @@ class StandardPolicy {
 
     // The true prefix at an intermediate witness lies between the prefix
     // ending at the left endpoint and the prefix ending at the right endpoint.
-    static Value prefix_range(const Value& before, const Value& after) requires Same<P, ValidatedTag> {
+    static Value prefix_range(const Value& before, const Value& after)
+        requires Same<P, ValidatedTag>
+    {
         const Truth evidence = definitely(after.satisfaction) ? Truth(true)
-            : (!possibly(before.satisfaction) ? Truth(false) : Truth(LogicalValue::INDETERMINATE));
+                                                              : (!possibly(before.satisfaction) ? Truth(false) : Truth(LogicalValue::INDETERMINATE));
         return {evidence, X(after.margin.lower_raw(), before.margin.upper_raw())};
     }
 };
@@ -340,7 +396,10 @@ class SmoothPolicy {
   public:
     explicit SmoothPolicy(const STLSmoothSemantics& semantics) : _beta(semantics.beta(), dp) {}
     Value constant(Bool value) const { return _arithmetic.constant(X(value ? FloatDP::inf(dp) : -FloatDP::inf(dp))); }
-    Value atom(const X& value, Bool) { check_margin(value); return _arithmetic.leaf(value); }
+    Value atom(const X& value, Bool) {
+        check_margin(value);
+        return _arithmetic.leaf(value);
+    }
     Value negate(const Value& a) { return _arithmetic.negate(a); }
     void enable_recording() { _arithmetic.enable_recording(); }
     bool recording() const { return _arithmetic.recording(); }
@@ -348,6 +407,7 @@ class SmoothPolicy {
 
     class Aggregate {
         SmoothAggregate<X> _aggregate;
+
       public:
         Aggregate(SmoothPolicy& policy, STLSmoothMode mode, bool minimum)
             : _aggregate(policy._arithmetic, policy._beta, mode, minimum) {}
@@ -364,8 +424,12 @@ struct TimeWindow {
 
 struct TimeWindowLess {
     bool operator()(const TimeWindow& a, const TimeWindow& b) const {
-        if (a.lower < b.lower) { return true; }
-        if (b.lower < a.lower) { return false; }
+        if (a.lower < b.lower) {
+            return true;
+        }
+        if (b.lower < a.lower) {
+            return false;
+        }
         return a.upper < b.upper ? true : false;
     }
 };
@@ -416,7 +480,9 @@ class TimeDomain {
         } else if constexpr (Same<P, ApproximateTag>) {
             return _signal.evaluate_range(f, t.lower);
         } else {
-            if (t.lower == t.upper) { return _signal.evaluate_range(f, t.lower); }
+            if (t.lower == t.upper) {
+                return _signal.evaluate_range(f, t.lower);
+            }
             return _signal.evaluate_range(f, RationalInterval(t.lower, t.upper));
         }
     }
@@ -429,7 +495,9 @@ class TimeDomain {
             while (left < end) {
                 const Rational next = left + _step;
                 const Rational right = next < end ? next : end;
-                if constexpr (Cells) { cell(left, right); }
+                if constexpr (Cells) {
+                    cell(left, right);
+                }
                 point(right);
                 left = right;
             }
@@ -438,19 +506,27 @@ class TimeDomain {
             const Rational last = t.lower + end;
             for (SizeType i = _signal.index(t.lower); i < _signal.size(); ++i) {
                 const Rational ts = _signal.time(i);
-                if (ts > last) { break; }
-                if (ts < first) { continue; }
+                if (ts > last) {
+                    break;
+                }
+                if (ts < first) {
+                    continue;
+                }
                 point(ts - t.lower);
             }
         }
     }
 
     template<class Callback>
-    void trace_times(const STLFormula& f, Callback callback) const requires (!Continuous) {
+    void trace_times(const STLFormula& f, Callback callback) const
+        requires(!Continuous)
+    {
         const Rational horizon = f.horizon();
         for (SizeType i = 0; i < _signal.size(); ++i) {
             const Rational t = _signal.time(i);
-            if (t + horizon > _signal.time(_signal.size() - 1)) { break; }
+            if (t + horizon > _signal.time(_signal.size() - 1)) {
+                break;
+            }
             callback(TimeWindow{t, t});
         }
     }
@@ -481,11 +557,15 @@ class MonitorEngine {
 
     Value atom(const STLAtomicPredicate& p, const TimeWindow& t) {
         auto it = _functions.find(&p);
-        if (it == _functions.end()) { it = _functions.emplace(&p, p.margin(_time.space())).first; }
+        if (it == _functions.end()) {
+            it = _functions.emplace(&p, p.margin(_time.space())).first;
+        }
         const Bool strict = p.comparison() == STLComparison::Less || p.comparison() == STLComparison::Greater;
         const Value value = _policy.atom(_time.observe(it->second, t), strict);
         if constexpr (!Policy::cover_cells) {
-            if (_policy.recording()) { _leaves.push_back({value.node, t, &p}); }
+            if (_policy.recording()) {
+                _leaves.push_back({value.node, t, &p});
+            }
         }
         return value;
     }
@@ -499,9 +579,7 @@ class MonitorEngine {
 
     Value temporal(const STLFormula& f, const TimeWindow& t, STLSmoothMode mode, bool minimum) {
         typename Policy::Aggregate aggregate(_policy, mode, minimum);
-        _time.template visit<cells>(t, f.interval().lower(), f.interval().upper(),
-            [&](const Rational& delay) { aggregate.add(evaluate(f.child(0), shift(t, delay, delay), mode)); },
-            [&](const Rational& a, const Rational& b) { aggregate.add(evaluate(f.child(0), shift(t, a, b), mode)); });
+        _time.template visit<cells>(t, f.interval().lower(), f.interval().upper(), [&](const Rational& delay) { aggregate.add(evaluate(f.child(0), shift(t, delay, delay), mode)); }, [&](const Rational& a, const Rational& b) { aggregate.add(evaluate(f.child(0), shift(t, a, b), mode)); });
         return aggregate.result();
     }
 
@@ -517,16 +595,12 @@ class MonitorEngine {
         const Rational end = f.interval().upper();
         // Cover the inclusive prefix before begin. Count begin itself only
         // once, in the witness traversal.
-        _time.template visit<cells>(t, Rational(0), begin,
-            [&](const Rational& d) {
-                if (d < begin) { prefix.add(operand(f.child(0), shift(t, d, d))); }
-            },
-            [&](const Rational& a, const Rational& b) { prefix.add(operand(f.child(0), shift(t, a, b))); });
+        _time.template visit<cells>(t, Rational(0), begin, [&](const Rational& d) {
+                if (d < begin) { prefix.add(operand(f.child(0), shift(t, d, d))); } }, [&](const Rational& a, const Rational& b) { prefix.add(operand(f.child(0), shift(t, a, b))); });
 
         std::optional<Value> before;
         std::optional<TimeWindow> candidate_cell;
-        _time.template visit<cells>(t, begin, end,
-            [&](const Rational& d) {
+        _time.template visit<cells>(t, begin, end, [&](const Rational& d) {
                 const auto point = shift(t, d, d);
                 prefix.add(operand(f.child(0), point));
                 if constexpr (cells) {
@@ -537,41 +611,53 @@ class MonitorEngine {
                         candidate_cell.reset();
                     }
                 }
-                answer.add(binary(prefix.result(), operand(f.child(1), point), inner_mode, true));
-            },
-            [&](const Rational& a, const Rational& b) {
+                answer.add(binary(prefix.result(), operand(f.child(1), point), inner_mode, true)); }, [&](const Rational& a, const Rational& b) {
                 if constexpr (cells) {
                     before = prefix.result();
                     candidate_cell = shift(t, a, b);
                     prefix.add(operand(f.child(0), *candidate_cell));
-                }
-            });
+                } });
         const Value value = answer.result();
         return dual ? _policy.negate(value) : value;
     }
 
     Value compute(const STLFormula& f, const TimeWindow& t, STLSmoothMode mode) {
         switch (f.kind()) {
-            case STLFormulaKind::TrueConstant: return _policy.constant(true);
-            case STLFormulaKind::FalseConstant: return _policy.constant(false);
-            case STLFormulaKind::Atom: return atom(f.atomic_predicate(), t);
-            case STLFormulaKind::Not: return _policy.negate(evaluate(f.child(0), t, dual_mode(mode)));
-            case STLFormulaKind::And: return binary(evaluate(f.child(0), t, mode), evaluate(f.child(1), t, mode), mode, true);
-            case STLFormulaKind::Or: return binary(evaluate(f.child(0), t, mode), evaluate(f.child(1), t, mode), mode, false);
-            case STLFormulaKind::Always: return temporal(f, t, mode, true);
-            case STLFormulaKind::Eventually: return temporal(f, t, mode, false);
-            case STLFormulaKind::Until: return until_or_release(f, t, mode, false);
-            case STLFormulaKind::Release: return until_or_release(f, t, mode, true);
-            default: throw std::logic_error("Unknown STL formula node");
+            case STLFormulaKind::TrueConstant:
+                return _policy.constant(true);
+            case STLFormulaKind::FalseConstant:
+                return _policy.constant(false);
+            case STLFormulaKind::Atom:
+                return atom(f.atomic_predicate(), t);
+            case STLFormulaKind::Not:
+                return _policy.negate(evaluate(f.child(0), t, dual_mode(mode)));
+            case STLFormulaKind::And:
+                return binary(evaluate(f.child(0), t, mode), evaluate(f.child(1), t, mode), mode, true);
+            case STLFormulaKind::Or:
+                return binary(evaluate(f.child(0), t, mode), evaluate(f.child(1), t, mode), mode, false);
+            case STLFormulaKind::Always:
+                return temporal(f, t, mode, true);
+            case STLFormulaKind::Eventually:
+                return temporal(f, t, mode, false);
+            case STLFormulaKind::Until:
+                return until_or_release(f, t, mode, false);
+            case STLFormulaKind::Release:
+                return until_or_release(f, t, mode, true);
+            default:
+                throw std::logic_error("Unknown STL formula node");
         }
     }
 
     Value evaluate(const STLFormula& f, const TimeWindow& t, STLSmoothMode mode) {
-        if (_remaining == 0) { throw std::runtime_error("STL monitor evaluation budget exhausted"); }
+        if (_remaining == 0) {
+            throw std::runtime_error("STL monitor evaluation budget exhausted");
+        }
         --_remaining;
         auto& table = _cache[f.node_identity()][mode];
         const auto found = table.find(t);
-        if (found != table.end()) { return found->second; }
+        if (found != table.end()) {
+            return found->second;
+        }
         return table.emplace(t, compute(f, t, mode)).first->second;
     }
 
@@ -588,7 +674,9 @@ class MonitorEngine {
         return evaluate(f, t, mode);
     }
 
-    X enclosure(const STLFormula& f, const TimeWindow& t) requires (Same<P, ValidatedTag> && !Policy::cover_cells) {
+    X enclosure(const STLFormula& f, const TimeWindow& t)
+        requires(Same<P, ValidatedTag> && !Policy::cover_cells)
+    {
         _time.check_query(f, t);
         const X lower = evaluate(f, t, STLSmoothMode::LowerRobustness).margin;
         const X upper = evaluate(f, t, STLSmoothMode::UpperRobustness).margin;
@@ -597,7 +685,9 @@ class MonitorEngine {
         return result;
     }
 
-    std::vector<std::pair<Rational, Vector<X>>> gradient(const STLFormula& f, const TimeWindow& t) requires (!Policy::cover_cells) {
+    std::vector<std::pair<Rational, Vector<X>>> gradient(const STLFormula& f, const TimeWindow& t)
+        requires(!Policy::cover_cells)
+    {
         _time.check_query(f, t);
         _policy.enable_recording();
         const Value root = evaluate(f, t, STLSmoothMode::Conventional);
@@ -607,19 +697,25 @@ class MonitorEngine {
         std::map<TimeWindow, Vector<X>, TimeWindowLess> gradients;
         std::map<const STLAtomicPredicate*, std::vector<EffectiveScalarMultivariateFunction>> derivatives;
         const SizeType dimension = _time.space().dimension();
-        for (const auto& leaf : _leaves) {
+        for (const auto& leaf: _leaves) {
             auto g = gradients.try_emplace(leaf.time, dimension, X(0, dp)).first;
             const X& weight = adjoints[leaf.node];
             if constexpr (Same<X, FloatDPApproximation>) {
-                if (weight.raw() == 0) { continue; }
+                if (weight.raw() == 0) {
+                    continue;
+                }
             } else {
-                if (weight.lower_raw() == 0 && weight.upper_raw() == 0) { continue; }
+                if (weight.lower_raw() == 0 && weight.upper_raw() == 0) {
+                    continue;
+                }
             }
             auto d = derivatives.find(leaf.predicate);
             if (d == derivatives.end()) {
                 std::vector<EffectiveScalarMultivariateFunction> partials;
                 const auto& function = _functions.at(leaf.predicate);
-                for (SizeType k = 0; k < dimension; ++k) { partials.push_back(function.derivative(k)); }
+                for (SizeType k = 0; k < dimension; ++k) {
+                    partials.push_back(function.derivative(k));
+                }
                 d = derivatives.emplace(leaf.predicate, std::move(partials)).first;
             }
             for (SizeType k = 0; k < dimension; ++k) {
@@ -631,21 +727,25 @@ class MonitorEngine {
             }
         }
         std::vector<std::pair<Rational, Vector<X>>> result;
-        for (auto& entry : gradients) {
+        for (auto& entry: gradients) {
             result.emplace_back(entry.first.lower - t.lower, std::move(entry.second));
         }
         return result;
     }
 
     template<class Project>
-    auto trace(const STLFormula& f, Project project) requires (!Continuous) {
+    auto trace(const STLFormula& f, Project project)
+        requires(!Continuous)
+    {
         using R = std::decay_t<decltype(project(TimeWindow{Rational(0), Rational(0)}))>;
         std::vector<R> result;
         _time.trace_times(f, [&](const TimeWindow& t) { result.push_back(project(t)); });
         return result;
     }
 
-    std::vector<Value> trace(const STLFormula& f) requires (!Continuous) {
+    std::vector<Value> trace(const STLFormula& f)
+        requires(!Continuous)
+    {
         return trace(f, [&](const TimeWindow& t) { return evaluate(f, t, STLSmoothMode::Conventional); });
     }
 };
@@ -696,7 +796,7 @@ FloatDPBounds robustness(const STLFormula& f, const SampledSignalInterface<Valid
     return SmoothMonitor<ValidatedTag, false>(s, semantics).at(f, {t, t}).margin;
 }
 FloatDPBounds smooth_robustness_enclosure(const STLFormula& f, const SampledSignalInterface<ValidatedTag>& s, const Rational& t,
-    const STLSmoothSemantics& semantics) {
+                                          const STLSmoothSemantics& semantics) {
     return SmoothMonitor<ValidatedTag, false>(s, semantics).enclosure(f, {t, t});
 }
 
@@ -713,7 +813,7 @@ FloatDPBounds robustness(const STLFormula& f, const ContinuousTimeSignalInterfac
     return SmoothMonitor<ValidatedTag, true>(s, semantics, grid).at(f, {t, t}).margin;
 }
 FloatDPBounds smooth_robustness_enclosure(const STLFormula& f, const ContinuousTimeSignalInterface<ValidatedTag>& s, const Rational& t,
-    const STLSmoothSemantics& semantics, const STLContinuousMonitorOptions& grid) {
+                                          const STLSmoothSemantics& semantics, const STLContinuousMonitorOptions& grid) {
     return SmoothMonitor<ValidatedTag, true>(s, semantics, grid).enclosure(f, {t, t});
 }
 
@@ -730,14 +830,16 @@ FloatDPBounds robustness(const STLFormula& f, const ContinuousTimeSignalInterfac
     return SmoothMonitor<ValidatedTag, true>(s, semantics, grid).at(f, {t.lower_bound(), t.upper_bound()}).margin;
 }
 FloatDPBounds smooth_robustness_enclosure(const STLFormula& f, const ContinuousTimeSignalInterface<ValidatedTag>& s, const RationalInterval& t,
-    const STLSmoothSemantics& semantics, const STLContinuousMonitorOptions& grid) {
+                                          const STLSmoothSemantics& semantics, const STLContinuousMonitorOptions& grid) {
     return SmoothMonitor<ValidatedTag, true>(s, semantics, grid).enclosure(f, {t.lower_bound(), t.upper_bound()});
 }
 
 std::vector<Bool> satisfaction_trace(const STLFormula& f, const SampledSignalInterface<ApproximateTag>& s) {
     StandardMonitor<ApproximateTag, false> monitor(s, STLStandardSemantics());
     std::vector<Bool> result;
-    for (const auto& value : monitor.trace(f)) { result.push_back(value.satisfaction); }
+    for (const auto& value: monitor.trace(f)) {
+        result.push_back(value.satisfaction);
+    }
     return result;
 }
 std::vector<FloatDPApproximation> robustness_trace(const STLFormula& f, const SampledSignalInterface<ApproximateTag>& s) {
@@ -746,20 +848,26 @@ std::vector<FloatDPApproximation> robustness_trace(const STLFormula& f, const Sa
 std::vector<FloatDPApproximation> robustness_trace(const STLFormula& f, const SampledSignalInterface<ApproximateTag>& s, const STLStandardSemantics& semantics) {
     StandardMonitor<ApproximateTag, false> monitor(s, semantics);
     std::vector<FloatDPApproximation> result;
-    for (const auto& value : monitor.trace(f)) { result.push_back(value.margin); }
+    for (const auto& value: monitor.trace(f)) {
+        result.push_back(value.margin);
+    }
     return result;
 }
 std::vector<FloatDPApproximation> robustness_trace(const STLFormula& f, const SampledSignalInterface<ApproximateTag>& s, const STLSmoothSemantics& semantics) {
     SmoothMonitor<ApproximateTag, false> monitor(s, semantics);
     std::vector<FloatDPApproximation> result;
-    for (const auto& value : monitor.trace(f)) { result.push_back(value.margin); }
+    for (const auto& value: monitor.trace(f)) {
+        result.push_back(value.margin);
+    }
     return result;
 }
 
 std::vector<ValidatedKleenean> satisfaction_trace(const STLFormula& f, const SampledSignalInterface<ValidatedTag>& s) {
     StandardMonitor<ValidatedTag, false> monitor(s, STLStandardSemantics());
     std::vector<ValidatedKleenean> result;
-    for (const auto& value : monitor.trace(f)) { result.push_back(value.satisfaction); }
+    for (const auto& value: monitor.trace(f)) {
+        result.push_back(value.satisfaction);
+    }
     return result;
 }
 std::vector<FloatDPBounds> robustness_trace(const STLFormula& f, const SampledSignalInterface<ValidatedTag>& s) {
@@ -768,49 +876,53 @@ std::vector<FloatDPBounds> robustness_trace(const STLFormula& f, const SampledSi
 std::vector<FloatDPBounds> robustness_trace(const STLFormula& f, const SampledSignalInterface<ValidatedTag>& s, const STLStandardSemantics& semantics) {
     StandardMonitor<ValidatedTag, false> monitor(s, semantics);
     std::vector<FloatDPBounds> result;
-    for (const auto& value : monitor.trace(f)) { result.push_back(value.margin); }
+    for (const auto& value: monitor.trace(f)) {
+        result.push_back(value.margin);
+    }
     return result;
 }
 std::vector<FloatDPBounds> robustness_trace(const STLFormula& f, const SampledSignalInterface<ValidatedTag>& s, const STLSmoothSemantics& semantics) {
     SmoothMonitor<ValidatedTag, false> monitor(s, semantics);
     std::vector<FloatDPBounds> result;
-    for (const auto& value : monitor.trace(f)) { result.push_back(value.margin); }
+    for (const auto& value: monitor.trace(f)) {
+        result.push_back(value.margin);
+    }
     return result;
 }
 
 std::vector<FloatDPBounds> smooth_robustness_enclosure_trace(const STLFormula& f, const SampledSignalInterface<ValidatedTag>& s,
-    const STLSmoothSemantics& semantics) {
+                                                             const STLSmoothSemantics& semantics) {
     SmoothMonitor<ValidatedTag, false> monitor(s, semantics);
     return monitor.trace(f, [&](const TimeWindow& t) { return monitor.enclosure(f, t); });
 }
 
 std::vector<std::pair<Rational, Vector<FloatDPApproximation>>> robustness_gradient(
-        const STLFormula& f, const SampledSignalInterface<ApproximateTag>& s, const Rational& t,
-        const STLSmoothSemantics& semantics) {
+    const STLFormula& f, const SampledSignalInterface<ApproximateTag>& s, const Rational& t,
+    const STLSmoothSemantics& semantics) {
     return SmoothMonitor<ApproximateTag, false>(s, semantics).gradient(f, {t, t});
 }
 
 std::vector<std::pair<Rational, Vector<FloatDPBounds>>> robustness_gradient(
-        const STLFormula& f, const SampledSignalInterface<ValidatedTag>& s, const Rational& t,
-        const STLSmoothSemantics& semantics) {
+    const STLFormula& f, const SampledSignalInterface<ValidatedTag>& s, const Rational& t,
+    const STLSmoothSemantics& semantics) {
     return SmoothMonitor<ValidatedTag, false>(s, semantics).gradient(f, {t, t});
 }
 
 std::vector<std::pair<Rational, Vector<FloatDPApproximation>>> robustness_gradient(
-        const STLFormula& f, const ContinuousTimeSignalInterface<ApproximateTag>& s, const Rational& t,
-        const STLSmoothSemantics& semantics, const STLContinuousMonitorOptions& grid) {
+    const STLFormula& f, const ContinuousTimeSignalInterface<ApproximateTag>& s, const Rational& t,
+    const STLSmoothSemantics& semantics, const STLContinuousMonitorOptions& grid) {
     return SmoothMonitor<ApproximateTag, true>(s, semantics, grid).gradient(f, {t, t});
 }
 
 std::vector<std::pair<Rational, Vector<FloatDPBounds>>> robustness_gradient(
-        const STLFormula& f, const ContinuousTimeSignalInterface<ValidatedTag>& s, const Rational& t,
-        const STLSmoothSemantics& semantics, const STLContinuousMonitorOptions& grid) {
+    const STLFormula& f, const ContinuousTimeSignalInterface<ValidatedTag>& s, const Rational& t,
+    const STLSmoothSemantics& semantics, const STLContinuousMonitorOptions& grid) {
     return SmoothMonitor<ValidatedTag, true>(s, semantics, grid).gradient(f, {t, t});
 }
 
 std::vector<std::pair<Rational, Vector<FloatDPBounds>>> robustness_gradient(
-        const STLFormula& f, const ContinuousTimeSignalInterface<ValidatedTag>& s, const RationalInterval& t,
-        const STLSmoothSemantics& semantics, const STLContinuousMonitorOptions& grid) {
+    const STLFormula& f, const ContinuousTimeSignalInterface<ValidatedTag>& s, const RationalInterval& t,
+    const STLSmoothSemantics& semantics, const STLContinuousMonitorOptions& grid) {
     return SmoothMonitor<ValidatedTag, true>(s, semantics, grid).gradient(f, {t.lower_bound(), t.upper_bound()});
 }
 

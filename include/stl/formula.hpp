@@ -38,7 +38,16 @@
 namespace Ariadne {
 
 /** @brief Node kinds of bounded future Signal Temporal Logic. */
-enum class STLFormulaKind { TrueConstant, FalseConstant, Atom, Not, And, Or, Always, Eventually, Until, Release };
+enum class STLFormulaKind { TrueConstant,
+                            FalseConstant,
+                            Atom,
+                            Not,
+                            And,
+                            Or,
+                            Always,
+                            Eventually,
+                            Until,
+                            Release };
 
 /** @brief An immutable formula handle sharing its subformula nodes. */
 class STLFormula {

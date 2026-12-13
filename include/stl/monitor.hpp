@@ -95,43 +95,43 @@ FloatDPBounds robustness(const STLFormula&, const ContinuousTimeSignalInterface<
 // Explicit quantitative semantics. The signal type selects the arithmetic and time domain.
 /** @brief Evaluate standard robustness with explicit semantics. */
 FloatDPApproximation robustness(const STLFormula&, const SampledSignalInterface<ApproximateTag>&, const Rational&,
-    const STLStandardSemantics&);
+                                const STLStandardSemantics&);
 /** @brief Evaluate or enclose conventional smooth robustness. */
 FloatDPApproximation robustness(const STLFormula&, const SampledSignalInterface<ApproximateTag>&, const Rational&,
-    const STLSmoothSemantics&);
+                                const STLSmoothSemantics&);
 /** @brief Evaluate standard robustness with explicit semantics. */
 FloatDPApproximation robustness(const STLFormula&, const ContinuousTimeSignalInterface<ApproximateTag>&, const Rational&,
-    const STLStandardSemantics&, const STLContinuousMonitorOptions& = STLContinuousMonitorOptions());
+                                const STLStandardSemantics&, const STLContinuousMonitorOptions& = STLContinuousMonitorOptions());
 /** @brief Evaluate or enclose conventional smooth robustness on the finite relative-delay grid. */
 FloatDPApproximation robustness(const STLFormula&, const ContinuousTimeSignalInterface<ApproximateTag>&, const Rational&,
-    const STLSmoothSemantics&, const STLContinuousMonitorOptions& = STLContinuousMonitorOptions());
+                                const STLSmoothSemantics&, const STLContinuousMonitorOptions& = STLContinuousMonitorOptions());
 /** @brief Evaluate standard robustness with explicit semantics. */
 FloatDPBounds robustness(const STLFormula&, const SampledSignalInterface<ValidatedTag>&, const Rational&,
-    const STLStandardSemantics&);
+                         const STLStandardSemantics&);
 /** @brief Evaluate or enclose conventional smooth robustness. */
 FloatDPBounds robustness(const STLFormula&, const SampledSignalInterface<ValidatedTag>&, const Rational&,
-    const STLSmoothSemantics&);
+                         const STLSmoothSemantics&);
 /** @brief Enclose both standard and smooth robustness, including smoothing bias. */
 FloatDPBounds smooth_robustness_enclosure(const STLFormula&, const SampledSignalInterface<ValidatedTag>&, const Rational&,
-    const STLSmoothSemantics& = STLSmoothSemantics());
+                                          const STLSmoothSemantics& = STLSmoothSemantics());
 /** @brief Evaluate standard robustness with explicit semantics. */
 FloatDPBounds robustness(const STLFormula&, const ContinuousTimeSignalInterface<ValidatedTag>&, const Rational&,
-    const STLStandardSemantics&, const STLContinuousMonitorOptions& = STLContinuousMonitorOptions());
+                         const STLStandardSemantics&, const STLContinuousMonitorOptions& = STLContinuousMonitorOptions());
 /** @brief Evaluate or enclose conventional smooth robustness on the finite relative-delay grid. */
 FloatDPBounds robustness(const STLFormula&, const ContinuousTimeSignalInterface<ValidatedTag>&, const Rational&,
-    const STLSmoothSemantics&, const STLContinuousMonitorOptions& = STLContinuousMonitorOptions());
+                         const STLSmoothSemantics&, const STLContinuousMonitorOptions& = STLContinuousMonitorOptions());
 /** @brief Enclose both standard and smooth robustness of the finite grid, including smoothing bias. */
 FloatDPBounds smooth_robustness_enclosure(const STLFormula&, const ContinuousTimeSignalInterface<ValidatedTag>&, const Rational&,
-    const STLSmoothSemantics& = STLSmoothSemantics(), const STLContinuousMonitorOptions& = STLContinuousMonitorOptions());
+                                          const STLSmoothSemantics& = STLSmoothSemantics(), const STLContinuousMonitorOptions& = STLContinuousMonitorOptions());
 /** @brief Evaluate standard robustness with explicit semantics. */
 FloatDPBounds robustness(const STLFormula&, const ContinuousTimeSignalInterface<ValidatedTag>&, const RationalInterval&,
-    const STLStandardSemantics&, const STLContinuousMonitorOptions& = STLContinuousMonitorOptions());
+                         const STLStandardSemantics&, const STLContinuousMonitorOptions& = STLContinuousMonitorOptions());
 /** @brief Evaluate or enclose conventional smooth robustness on the finite relative-delay grid. */
 FloatDPBounds robustness(const STLFormula&, const ContinuousTimeSignalInterface<ValidatedTag>&, const RationalInterval&,
-    const STLSmoothSemantics&, const STLContinuousMonitorOptions& = STLContinuousMonitorOptions());
+                         const STLSmoothSemantics&, const STLContinuousMonitorOptions& = STLContinuousMonitorOptions());
 /** @brief Enclose both standard and smooth robustness of the finite grid, including smoothing bias. */
 FloatDPBounds smooth_robustness_enclosure(const STLFormula&, const ContinuousTimeSignalInterface<ValidatedTag>&, const RationalInterval&,
-    const STLSmoothSemantics& = STLSmoothSemantics(), const STLContinuousMonitorOptions& = STLContinuousMonitorOptions());
+                                          const STLSmoothSemantics& = STLSmoothSemantics(), const STLContinuousMonitorOptions& = STLContinuousMonitorOptions());
 /** @brief Evaluate a sampled robustness trace with explicit quantitative semantics. */
 std::vector<FloatDPApproximation> robustness_trace(const STLFormula&, const SampledSignalInterface<ApproximateTag>&, const STLStandardSemantics&);
 /** @brief Evaluate a sampled robustness trace with explicit quantitative semantics. */
@@ -142,7 +142,7 @@ std::vector<FloatDPBounds> robustness_trace(const STLFormula&, const SampledSign
 std::vector<FloatDPBounds> robustness_trace(const STLFormula&, const SampledSignalInterface<ValidatedTag>&, const STLSmoothSemantics&);
 /** @brief Enclose standard and smooth robustness of each complete sampled window. */
 std::vector<FloatDPBounds> smooth_robustness_enclosure_trace(const STLFormula&, const SampledSignalInterface<ValidatedTag>&,
-    const STLSmoothSemantics& = STLSmoothSemantics());
+                                                             const STLSmoothSemantics& = STLSmoothSemantics());
 
 } // namespace Ariadne
 

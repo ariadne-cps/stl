@@ -44,7 +44,8 @@
 namespace Ariadne {
 
 /** @brief Value and scalar observation types for each computational paradigm. */
-template<class P> struct STLSignalTraits;
+template<class P>
+struct STLSignalTraits;
 
 /** @brief Approximate signals represent one numerical trajectory. */
 template<>
@@ -96,7 +97,8 @@ class SampledSignalInterface {
      * multiple observations use a generic bounding-box hull. No claim is made
      * about states between samples.
      */
-    ValueType range(const RationalInterval& time) const requires Same<P, ValidatedTag>;
+    ValueType range(const RationalInterval& time) const
+        requires Same<P, ValidatedTag>;
     /** @brief Enclose a scalar observation at all samples in a closed time window.
      *
      * Evaluates the virtual per-sample observation oracle, then takes its hull.
@@ -199,7 +201,9 @@ class FunctionalDiscreteTimeSignal final : public DiscreteTimeSignalInterface<P>
     /** @brief Construct a signal of n consecutive steps starting at first. */
     FunctionalDiscreteTimeSignal(const RealSpace& space, const Integer& first, SizeType n, Evaluator evaluator)
         : _space(space), _first(first), _size(n), _evaluate(std::move(evaluator)) {
-        if (!_evaluate) { throw std::invalid_argument("Missing STL step evaluator"); }
+        if (!_evaluate) {
+            throw std::invalid_argument("Missing STL step evaluator");
+        }
     }
     const RealSpace& space() const override { return _space; }
     SizeType size() const override { return _size; }
@@ -214,7 +218,9 @@ class FunctionalDiscreteTimeSignal final : public DiscreteTimeSignalInterface<P>
         }
         if constexpr (Same<P, ApproximateTag>) {
             for (SizeType i = 0; i < result.dimension(); ++i) {
-                if (!is_finite(result[i].raw())) { throw std::invalid_argument("STL point must be finite"); }
+                if (!is_finite(result[i].raw())) {
+                    throw std::invalid_argument("STL point must be finite");
+                }
             }
         }
         return result;
@@ -293,11 +299,14 @@ class BasicSTLSampledSignal : public SampledSignalInterface<P> {
     /** @brief Construct an empty finite signal on an ordered space. */
     explicit BasicSTLSampledSignal(const RealSpace& space) : _space(space) {}
     /** @brief Append an approximate point (ApproximateTag only). */
-    void append_point(const Rational&, const FloatDPApproximationPoint&) requires Same<P, ApproximateTag>;
+    void append_point(const Rational&, const FloatDPApproximationPoint&)
+        requires Same<P, ApproximateTag>;
     /** @brief Append an arbitrary nonempty compact set (ValidatedTag only). */
-    void append_set(const Rational&, const ValidatedEuclideanCompactSet&) requires Same<P, ValidatedTag>;
+    void append_set(const Rational&, const ValidatedEuclideanCompactSet&)
+        requires Same<P, ValidatedTag>;
     /** @brief Append an exact box as a compact set (ValidatedTag only). */
-    void append_box(const Rational&, const FloatDPExactBox&) requires Same<P, ValidatedTag>;
+    void append_box(const Rational&, const FloatDPExactBox&)
+        requires Same<P, ValidatedTag>;
     /** @brief Append a numerical vector; converts to a point or a box. */
     void append(const Rational&, const Vector<ScalarType>&);
     /** @brief Ordered state variables. */

@@ -25,11 +25,11 @@
  *  @brief Semantic and numerical tests of STL time_interval.
  */
 
+#include <sstream>
+#include <stdexcept>
+
 #include "ariadne-stl.hpp"
 #include "ariadne-testing.hpp"
-
-#include <stdexcept>
-#include <sstream>
 
 using namespace Ariadne;
 
@@ -45,10 +45,16 @@ class Fixture : public Ariadne::Testing::ContextFixture {
         ARIADNE_TESTING_PROVE(STLTimeInterval(2, 2).contains(2));
     }
     void test_invalid() {
-        for (const auto& endpoints : std::vector<std::pair<int, int>>{{-1, 0}, {2, 1}}) {
+        for (const auto& endpoints: std::vector<std::pair<int, int>>{
+                 {-1, 0},
+                 { 2, 1}
+        }) {
             Bool rejected = false;
-            try { (void)STLTimeInterval(endpoints.first, endpoints.second); }
-            catch (const std::invalid_argument&) { rejected = true; }
+            try {
+                (void)STLTimeInterval(endpoints.first, endpoints.second);
+            } catch (const std::invalid_argument&) {
+                rejected = true;
+            }
             ARIADNE_TESTING_PROVE(rejected);
         }
     }

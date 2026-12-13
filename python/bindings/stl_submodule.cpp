@@ -25,40 +25,54 @@
  *  @brief Expose STL formula construction and sampled monitors to Python.
  */
 
-#include "pybind11.hpp"
-#include "ariadne-stl.hpp"
-
 #include <sstream>
+
+#include "pybind11.hpp"
+
+#include "ariadne-stl.hpp"
 
 using namespace Ariadne;
 namespace py = pybind11;
 namespace {
-template<class X> std::string printed(const X& x) {
+template<class X>
+std::string printed(const X& x) {
     std::ostringstream stream;
     stream << x;
     return stream.str();
 }
 Integer python_integer(const py::handle& obj) {
-    if (py::isinstance<py::bool_>(obj)) { throw py::type_error("STL time must not be a boolean"); }
+    if (py::isinstance<py::bool_>(obj)) {
+        throw py::type_error("STL time must not be a boolean");
+    }
     return Integer(py::str(obj).cast<std::string>());
 }
 Rational exact_time(const py::handle& obj) {
-    if (py::isinstance<py::int_>(obj)) { return Rational(python_integer(obj)); }
-    if (py::isinstance<Integer>(obj)) { return Rational(py::cast<Integer>(obj)); }
+    if (py::isinstance<py::int_>(obj)) {
+        return Rational(python_integer(obj));
+    }
+    if (py::isinstance<Integer>(obj)) {
+        return Rational(py::cast<Integer>(obj));
+    }
     return py::cast<Rational>(obj);
 }
 STLTimeInterval interval_from_python(const py::object& obj) {
-    if (py::isinstance<STLTimeInterval>(obj)) { return obj.cast<STLTimeInterval>(); }
+    if (py::isinstance<STLTimeInterval>(obj)) {
+        return obj.cast<STLTimeInterval>();
+    }
     if (py::isinstance<py::tuple>(obj) || py::isinstance<py::list>(obj)) {
         auto seq = obj.cast<py::sequence>();
-        if (seq.size() != 2) { throw py::value_error("STL time interval requires two endpoints"); }
+        if (seq.size() != 2) {
+            throw py::value_error("STL time interval requires two endpoints");
+        }
         return STLTimeInterval(exact_time(seq[0]), exact_time(seq[1]));
     }
     throw py::type_error("Expected STLTimeInterval or an endpoint pair");
 }
 std::vector<std::string> names_of(const Set<Identifier>& vars) {
     std::vector<std::string> names;
-    for (const auto& v : vars) { names.push_back(printed(v)); }
+    for (const auto& v: vars) {
+        names.push_back(printed(v));
+    }
     return names;
 }
 // Accept the Geometry handle, an exact box, or a registered Geometry interface.
@@ -73,14 +87,18 @@ ValidatedEuclideanCompactSet state_set_from_python(const py::handle& obj) {
         const auto& source = py::cast<const ValidatedEuclideanCompactSetInterface&>(obj);
         std::unique_ptr<SetInterfaceBase<RealVector>> copy(source.clone());
         const auto* compact = dynamic_cast<const ValidatedEuclideanCompactSetInterface*>(copy.get());
-        if (!compact) { throw py::type_error("Invalid compact-set clone"); }
+        if (!compact) {
+            throw py::type_error("Invalid compact-set clone");
+        }
         (void)copy.release();
         return ValidatedEuclideanCompactSet(compact);
     }
     throw py::type_error("Expected a validated compact set or exact box");
 }
 Integer exact_step(const py::handle& obj) {
-    if (py::isinstance<py::int_>(obj)) { return python_integer(obj); }
+    if (py::isinstance<py::int_>(obj)) {
+        return python_integer(obj);
+    }
     return py::cast<Integer>(obj);
 }
 RationalInterval physical_interval(const py::handle& obj) {
@@ -88,7 +106,9 @@ RationalInterval physical_interval(const py::handle& obj) {
         throw py::type_error("Expected a pair of physical-time endpoints");
     }
     auto seq = py::cast<py::sequence>(obj);
-    if (seq.size() != 2) { throw py::value_error("Expected two physical-time endpoints"); }
+    if (seq.size() != 2) {
+        throw py::value_error("Expected two physical-time endpoints");
+    }
     return RationalInterval(exact_time(seq[0]), exact_time(seq[1]));
 }
 py::tuple endpoints(const RationalInterval& time) {
@@ -109,8 +129,7 @@ void export_signal(py::module& m, const char* name, const char* interface_name) 
     using Signal = BasicSTLSampledSignal<P>;
     using Scalar = typename STLSignalTraits<P>::ScalarType;
     auto interface = py::class_<Interface>(m, interface_name);
-    interface
-        .def("space", &Interface::space, py::return_value_policy::copy)
+    interface.def("space", &Interface::space, py::return_value_policy::copy)
         .def("dimension", &Interface::dimension)
         .def("size", &Interface::size)
         .def("__len__", &Interface::size)
@@ -118,17 +137,11 @@ void export_signal(py::module& m, const char* name, const char* interface_name) 
         .def("time", &Interface::time)
         .def("value", &Interface::value)
         .def("evaluate", [](const Interface& s, const py::object& t) { return s.evaluate(exact_time(t)); })
-        .def("evaluate_range", [](const Interface& s, const EffectiveScalarMultivariateFunction& f, SizeType i) {
-            return s.evaluate_range(f, i);
-        }, py::arg("function"), py::arg("index"))
+        .def("evaluate_range", [](const Interface& s, const EffectiveScalarMultivariateFunction& f, SizeType i) { return s.evaluate_range(f, i); }, py::arg("function"), py::arg("index"))
         .def("index", [](const Interface& s, const py::object& t) { return s.index(exact_time(t)); });
     if constexpr (Same<P, ValidatedTag>) {
-        interface.def("range", [](const Interface& s, const py::object& time) {
-            return s.range(physical_interval(time));
-        }, py::arg("time"));
-        interface.def("evaluate_range", [](const Interface& s, const EffectiveScalarMultivariateFunction& f, const py::object& time) {
-            return s.evaluate_range(f, physical_interval(time));
-        }, py::arg("function"), py::arg("time"));
+        interface.def("range", [](const Interface& s, const py::object& time) { return s.range(physical_interval(time)); }, py::arg("time"));
+        interface.def("evaluate_range", [](const Interface& s, const EffectiveScalarMultivariateFunction& f, const py::object& time) { return s.evaluate_range(f, physical_interval(time)); }, py::arg("function"), py::arg("time"));
     }
     auto cls = py::class_<Signal, Interface>(m, name);
     cls.def(py::init<const RealSpace&>())
@@ -140,14 +153,10 @@ void export_signal(py::module& m, const char* name, const char* interface_name) 
         cls.def("append_set", [](Signal& s, const py::object& t, const py::object& set) { s.append_set(exact_time(t), state_set_from_python(set)); });
         cls.def("append_box", [](Signal& s, const py::object& t, const FloatDPExactBox& box) { s.append_box(exact_time(t), box); });
     }
-    m.def("satisfies", [](const STLFormula& f, const Interface& s, const py::object& t) { return satisfies(f, s, exact_time(t)); },
-          py::arg("formula"), py::arg("signal"), py::arg("time"));
-    m.def("robustness", [](const STLFormula& f, const Interface& s, const py::object& t) { return robustness(f, s, exact_time(t)); },
-          py::arg("formula"), py::arg("signal"), py::arg("time"));
-    m.def("satisfaction_trace", [](const STLFormula& f, const Interface& s) { return satisfaction_trace(f, s); },
-          py::arg("formula"), py::arg("signal"));
-    m.def("robustness_trace", [](const STLFormula& f, const Interface& s) { return robustness_trace(f, s); },
-          py::arg("formula"), py::arg("signal"));
+    m.def("satisfies", [](const STLFormula& f, const Interface& s, const py::object& t) { return satisfies(f, s, exact_time(t)); }, py::arg("formula"), py::arg("signal"), py::arg("time"));
+    m.def("robustness", [](const STLFormula& f, const Interface& s, const py::object& t) { return robustness(f, s, exact_time(t)); }, py::arg("formula"), py::arg("signal"), py::arg("time"));
+    m.def("satisfaction_trace", [](const STLFormula& f, const Interface& s) { return satisfaction_trace(f, s); }, py::arg("formula"), py::arg("signal"));
+    m.def("robustness_trace", [](const STLFormula& f, const Interface& s) { return robustness_trace(f, s); }, py::arg("formula"), py::arg("signal"));
 }
 template<class P>
 void export_discrete_signal(py::module& m, const char* interface_name, const char* name) {
@@ -163,8 +172,11 @@ void export_discrete_signal(py::module& m, const char* interface_name, const cha
         .def(py::init([](const RealSpace& space, const py::object& first, SizeType n, py::function callback) {
             return Signal(space, exact_step(first), n, [callback](const Integer& k) -> Value {
                 py::gil_scoped_acquire lock;
-                if constexpr (Same<P, ApproximateTag>) { return callback(k).cast<Value>(); }
-                else { return state_set_from_python(callback(k)); }
+                if constexpr (Same<P, ApproximateTag>) {
+                    return callback(k).cast<Value>();
+                } else {
+                    return state_set_from_python(callback(k));
+                }
             });
         }));
 }
@@ -175,9 +187,7 @@ void export_continuous_signals(py::module& m) {
         .def("space", &ApproximateInterface::space, py::return_value_policy::copy)
         .def("domain", [](const ApproximateInterface& s) { return endpoints(s.domain()); })
         .def("evaluate", [](const ApproximateInterface& s, const py::object& t) { return s.evaluate(exact_time(t)); })
-        .def("evaluate_range", [](const ApproximateInterface& s, const EffectiveScalarMultivariateFunction& f, const py::object& t) {
-            return s.evaluate_range(f, exact_time(t));
-        }, py::arg("function"), py::arg("time"));
+        .def("evaluate_range", [](const ApproximateInterface& s, const EffectiveScalarMultivariateFunction& f, const py::object& t) { return s.evaluate_range(f, exact_time(t)); }, py::arg("function"), py::arg("time"));
     py::class_<ApproximateSignal, ApproximateInterface>(m, "ApproximateContinuousTimeSignal")
         .def(py::init([](const RealSpace& space, const py::object& domain, py::function callback) {
             return ApproximateSignal(space, physical_interval(domain), [callback](const Rational& t) {
@@ -200,15 +210,11 @@ void export_continuous_signals(py::module& m) {
         });
     py::class_<ValidatedSignal, ValidatedInterface>(m, "ValidatedContinuousTimeSignal")
         .def(py::init([](const RealSpace& space, const py::object& domain, py::function point, py::function range) {
-            return ValidatedSignal(space, physical_interval(domain),
-                [point](const Rational& t) {
+            return ValidatedSignal(space, physical_interval(domain), [point](const Rational& t) {
                     py::gil_scoped_acquire lock;
-                    return state_set_from_python(point(t));
-                },
-                [range](const RationalInterval& time) {
+                    return state_set_from_python(point(t)); }, [range](const RationalInterval& time) {
                     py::gil_scoped_acquire lock;
-                    return state_set_from_python(range(endpoints(time)));
-                });
+                    return state_set_from_python(range(endpoints(time))); });
         }));
 }
 } // namespace
@@ -222,14 +228,21 @@ void stl_submodule(py::module& m) {
         .def("__eq__", [](const STLTimeInterval& a, const STLTimeInterval& b) { return a == b; })
         .def("__str__", &printed<STLTimeInterval>);
     py::enum_<STLComparison>(m, "STLComparison")
-        .value("Less", STLComparison::Less).value("LessEqual", STLComparison::LessEqual)
-        .value("Greater", STLComparison::Greater).value("GreaterEqual", STLComparison::GreaterEqual);
+        .value("Less", STLComparison::Less)
+        .value("LessEqual", STLComparison::LessEqual)
+        .value("Greater", STLComparison::Greater)
+        .value("GreaterEqual", STLComparison::GreaterEqual);
     py::enum_<STLFormulaKind>(m, "STLFormulaKind")
-        .value("TrueConstant", STLFormulaKind::TrueConstant).value("FalseConstant", STLFormulaKind::FalseConstant)
-        .value("Atom", STLFormulaKind::Atom).value("Not", STLFormulaKind::Not)
-        .value("And", STLFormulaKind::And).value("Or", STLFormulaKind::Or)
-        .value("Always", STLFormulaKind::Always).value("Eventually", STLFormulaKind::Eventually)
-        .value("Until", STLFormulaKind::Until).value("Release", STLFormulaKind::Release);
+        .value("TrueConstant", STLFormulaKind::TrueConstant)
+        .value("FalseConstant", STLFormulaKind::FalseConstant)
+        .value("Atom", STLFormulaKind::Atom)
+        .value("Not", STLFormulaKind::Not)
+        .value("And", STLFormulaKind::And)
+        .value("Or", STLFormulaKind::Or)
+        .value("Always", STLFormulaKind::Always)
+        .value("Eventually", STLFormulaKind::Eventually)
+        .value("Until", STLFormulaKind::Until)
+        .value("Release", STLFormulaKind::Release);
     py::class_<STLAtomicPredicate>(m, "STLAtomicPredicate")
         .def(py::init<const ContinuousPredicate&>())
         .def(py::init<const RealExpression&, STLComparison>())
@@ -271,10 +284,14 @@ void stl_submodule(py::module& m) {
     auto finally = [](const STLFormula& f, const py::object& i) { return F(f, interval_from_python(i)); };
     auto until_op = [](const STLFormula& f, const STLFormula& g, const py::object& i) { return U(f, g, interval_from_python(i)); };
     auto release_op = [](const STLFormula& f, const STLFormula& g, const py::object& i) { return R(f, g, interval_from_python(i)); };
-    m.def("always", globally); m.def("G", globally);
-    m.def("eventually", finally); m.def("F", finally);
-    m.def("until", until_op); m.def("U", until_op);
-    m.def("release", release_op); m.def("R", release_op);
+    m.def("always", globally);
+    m.def("G", globally);
+    m.def("eventually", finally);
+    m.def("F", finally);
+    m.def("until", until_op);
+    m.def("U", until_op);
+    m.def("release", release_op);
+    m.def("R", release_op);
     export_signal_set(m);
     export_signal<ApproximateTag>(m, "ApproximateSTLSampledSignal", "ApproximateSampledSignalInterface");
     export_signal<ValidatedTag>(m, "ValidatedSTLSampledSignal", "ValidatedSampledSignalInterface");
@@ -284,107 +301,68 @@ void stl_submodule(py::module& m) {
     export_continuous_signals(m);
     py::class_<STLContinuousMonitorOptions>(m, "STLContinuousMonitorOptions")
         .def(py::init([](const py::object& step, SizeType budget) {
-            return STLContinuousMonitorOptions(exact_time(step), budget);
-        }), py::arg("maximum_step") = py::cast(Rational(1, 10)), py::arg("maximum_evaluations") = 100000u)
+                 return STLContinuousMonitorOptions(exact_time(step), budget);
+             }),
+             py::arg("maximum_step") = py::cast(Rational(1, 10)), py::arg("maximum_evaluations") = 100000u)
         .def("maximum_step", &STLContinuousMonitorOptions::maximum_step, py::return_value_policy::copy)
         .def("maximum_evaluations", &STLContinuousMonitorOptions::maximum_evaluations);
     using ApproximateContinuous = ContinuousTimeSignalInterface<ApproximateTag>;
     using ValidatedContinuous = ContinuousTimeSignalInterface<ValidatedTag>;
-    m.def("satisfies", [](const STLFormula& f, const ApproximateContinuous& s, const py::object& t, const STLContinuousMonitorOptions& options) {
-        return satisfies(f, s, exact_time(t), options);
-    }, py::arg("formula"), py::arg("signal"), py::arg("time"), py::arg("options") = STLContinuousMonitorOptions());
-    m.def("robustness", [](const STLFormula& f, const ApproximateContinuous& s, const py::object& t, const STLContinuousMonitorOptions& options) {
-        return robustness(f, s, exact_time(t), options);
-    }, py::arg("formula"), py::arg("signal"), py::arg("time"), py::arg("options") = STLContinuousMonitorOptions());
+    m.def("satisfies", [](const STLFormula& f, const ApproximateContinuous& s, const py::object& t, const STLContinuousMonitorOptions& options) { return satisfies(f, s, exact_time(t), options); }, py::arg("formula"), py::arg("signal"), py::arg("time"), py::arg("options") = STLContinuousMonitorOptions());
+    m.def("robustness", [](const STLFormula& f, const ApproximateContinuous& s, const py::object& t, const STLContinuousMonitorOptions& options) { return robustness(f, s, exact_time(t), options); }, py::arg("formula"), py::arg("signal"), py::arg("time"), py::arg("options") = STLContinuousMonitorOptions());
     m.def("satisfies", [](const STLFormula& f, const ValidatedContinuous& s, const py::object& t, const STLContinuousMonitorOptions& options) {
         if (py::isinstance<py::tuple>(t) || py::isinstance<py::list>(t)) {
             return satisfies(f, s, physical_interval(t), options);
         }
-        return satisfies(f, s, exact_time(t), options);
-    }, py::arg("formula"), py::arg("signal"), py::arg("time"), py::arg("options") = STLContinuousMonitorOptions());
+        return satisfies(f, s, exact_time(t), options); }, py::arg("formula"), py::arg("signal"), py::arg("time"), py::arg("options") = STLContinuousMonitorOptions());
     m.def("robustness", [](const STLFormula& f, const ValidatedContinuous& s, const py::object& t, const STLContinuousMonitorOptions& options) {
         if (py::isinstance<py::tuple>(t) || py::isinstance<py::list>(t)) {
             return robustness(f, s, physical_interval(t), options);
         }
-        return robustness(f, s, exact_time(t), options);
-    }, py::arg("formula"), py::arg("signal"), py::arg("time"), py::arg("options") = STLContinuousMonitorOptions());
+        return robustness(f, s, exact_time(t), options); }, py::arg("formula"), py::arg("signal"), py::arg("time"), py::arg("options") = STLContinuousMonitorOptions());
     py::class_<STLStandardSemantics>(m, "STLStandardSemantics")
         .def(py::init<>());
     py::class_<STLSmoothSemantics>(m, "STLSmoothSemantics")
         .def(py::init([](const py::object& beta) {
-            return STLSmoothSemantics(exact_time(beta));
-        }), py::arg("beta") = py::cast(Rational(10)))
+                 return STLSmoothSemantics(exact_time(beta));
+             }),
+             py::arg("beta") = py::cast(Rational(10)))
         .def("beta", &STLSmoothSemantics::beta, py::return_value_policy::copy);
     using ApproximateSampled = SampledSignalInterface<ApproximateTag>;
     using ValidatedSampled = SampledSignalInterface<ValidatedTag>;
-    m.def("robustness", [](const STLFormula& f, const ApproximateSampled& s, const py::object& t, const STLStandardSemantics& semantics) {
-        return robustness(f, s, exact_time(t), semantics);
-    }, py::arg("formula"), py::arg("signal"), py::arg("time"), py::arg("semantics"));
-    m.def("robustness_trace", [](const STLFormula& f, const ApproximateSampled& s, const STLStandardSemantics& semantics) {
-        return robustness_trace(f, s, semantics);
-    }, py::arg("formula"), py::arg("signal"), py::arg("semantics"));
-    m.def("robustness", [](const STLFormula& f, const ApproximateSampled& s, const py::object& t, const STLSmoothSemantics& semantics) {
-        return robustness(f, s, exact_time(t), semantics);
-    }, py::arg("formula"), py::arg("signal"), py::arg("time"), py::arg("semantics"));
-    m.def("robustness_trace", [](const STLFormula& f, const ApproximateSampled& s, const STLSmoothSemantics& semantics) {
-        return robustness_trace(f, s, semantics);
-    }, py::arg("formula"), py::arg("signal"), py::arg("semantics"));
-    m.def("robustness", [](const STLFormula& f, const ValidatedSampled& s, const py::object& t, const STLStandardSemantics& semantics) {
-        return robustness(f, s, exact_time(t), semantics);
-    }, py::arg("formula"), py::arg("signal"), py::arg("time"), py::arg("semantics"));
-    m.def("robustness_trace", [](const STLFormula& f, const ValidatedSampled& s, const STLStandardSemantics& semantics) {
-        return robustness_trace(f, s, semantics);
-    }, py::arg("formula"), py::arg("signal"), py::arg("semantics"));
-    m.def("robustness", [](const STLFormula& f, const ValidatedSampled& s, const py::object& t, const STLSmoothSemantics& semantics) {
-        return robustness(f, s, exact_time(t), semantics);
-    }, py::arg("formula"), py::arg("signal"), py::arg("time"), py::arg("semantics"));
-    m.def("robustness_trace", [](const STLFormula& f, const ValidatedSampled& s, const STLSmoothSemantics& semantics) {
-        return robustness_trace(f, s, semantics);
-    }, py::arg("formula"), py::arg("signal"), py::arg("semantics"));
-    m.def("smooth_robustness_enclosure", [](const STLFormula& f, const ValidatedSampled& s, const py::object& t, const STLSmoothSemantics& semantics) {
-        return smooth_robustness_enclosure(f, s, exact_time(t), semantics);
-    }, py::arg("formula"), py::arg("signal"), py::arg("time"), py::arg("semantics") = STLSmoothSemantics());
-    m.def("robustness", [](const STLFormula& f, const ApproximateContinuous& s, const py::object& t, const STLStandardSemantics& semantics, const STLContinuousMonitorOptions& grid) {
-        return robustness(f, s, exact_time(t), semantics, grid);
-    }, py::arg("formula"), py::arg("signal"), py::arg("time"), py::arg("semantics"), py::arg("grid") = STLContinuousMonitorOptions());
-    m.def("robustness", [](const STLFormula& f, const ApproximateContinuous& s, const py::object& t, const STLSmoothSemantics& semantics, const STLContinuousMonitorOptions& grid) {
-        return robustness(f, s, exact_time(t), semantics, grid);
-    }, py::arg("formula"), py::arg("signal"), py::arg("time"), py::arg("semantics"), py::arg("grid") = STLContinuousMonitorOptions());
+    m.def("robustness", [](const STLFormula& f, const ApproximateSampled& s, const py::object& t, const STLStandardSemantics& semantics) { return robustness(f, s, exact_time(t), semantics); }, py::arg("formula"), py::arg("signal"), py::arg("time"), py::arg("semantics"));
+    m.def("robustness_trace", [](const STLFormula& f, const ApproximateSampled& s, const STLStandardSemantics& semantics) { return robustness_trace(f, s, semantics); }, py::arg("formula"), py::arg("signal"), py::arg("semantics"));
+    m.def("robustness", [](const STLFormula& f, const ApproximateSampled& s, const py::object& t, const STLSmoothSemantics& semantics) { return robustness(f, s, exact_time(t), semantics); }, py::arg("formula"), py::arg("signal"), py::arg("time"), py::arg("semantics"));
+    m.def("robustness_trace", [](const STLFormula& f, const ApproximateSampled& s, const STLSmoothSemantics& semantics) { return robustness_trace(f, s, semantics); }, py::arg("formula"), py::arg("signal"), py::arg("semantics"));
+    m.def("robustness", [](const STLFormula& f, const ValidatedSampled& s, const py::object& t, const STLStandardSemantics& semantics) { return robustness(f, s, exact_time(t), semantics); }, py::arg("formula"), py::arg("signal"), py::arg("time"), py::arg("semantics"));
+    m.def("robustness_trace", [](const STLFormula& f, const ValidatedSampled& s, const STLStandardSemantics& semantics) { return robustness_trace(f, s, semantics); }, py::arg("formula"), py::arg("signal"), py::arg("semantics"));
+    m.def("robustness", [](const STLFormula& f, const ValidatedSampled& s, const py::object& t, const STLSmoothSemantics& semantics) { return robustness(f, s, exact_time(t), semantics); }, py::arg("formula"), py::arg("signal"), py::arg("time"), py::arg("semantics"));
+    m.def("robustness_trace", [](const STLFormula& f, const ValidatedSampled& s, const STLSmoothSemantics& semantics) { return robustness_trace(f, s, semantics); }, py::arg("formula"), py::arg("signal"), py::arg("semantics"));
+    m.def("smooth_robustness_enclosure", [](const STLFormula& f, const ValidatedSampled& s, const py::object& t, const STLSmoothSemantics& semantics) { return smooth_robustness_enclosure(f, s, exact_time(t), semantics); }, py::arg("formula"), py::arg("signal"), py::arg("time"), py::arg("semantics") = STLSmoothSemantics());
+    m.def("robustness", [](const STLFormula& f, const ApproximateContinuous& s, const py::object& t, const STLStandardSemantics& semantics, const STLContinuousMonitorOptions& grid) { return robustness(f, s, exact_time(t), semantics, grid); }, py::arg("formula"), py::arg("signal"), py::arg("time"), py::arg("semantics"), py::arg("grid") = STLContinuousMonitorOptions());
+    m.def("robustness", [](const STLFormula& f, const ApproximateContinuous& s, const py::object& t, const STLSmoothSemantics& semantics, const STLContinuousMonitorOptions& grid) { return robustness(f, s, exact_time(t), semantics, grid); }, py::arg("formula"), py::arg("signal"), py::arg("time"), py::arg("semantics"), py::arg("grid") = STLContinuousMonitorOptions());
     m.def("robustness", [](const STLFormula& f, const ValidatedContinuous& s, const py::object& t, const STLStandardSemantics& semantics, const STLContinuousMonitorOptions& grid) {
         if (py::isinstance<py::tuple>(t) || py::isinstance<py::list>(t)) {
             return robustness(f, s, physical_interval(t), semantics, grid);
         }
-        return robustness(f, s, exact_time(t), semantics, grid);
-    }, py::arg("formula"), py::arg("signal"), py::arg("time"), py::arg("semantics"), py::arg("grid") = STLContinuousMonitorOptions());
+        return robustness(f, s, exact_time(t), semantics, grid); }, py::arg("formula"), py::arg("signal"), py::arg("time"), py::arg("semantics"), py::arg("grid") = STLContinuousMonitorOptions());
     m.def("robustness", [](const STLFormula& f, const ValidatedContinuous& s, const py::object& t, const STLSmoothSemantics& semantics, const STLContinuousMonitorOptions& grid) {
         if (py::isinstance<py::tuple>(t) || py::isinstance<py::list>(t)) {
             return robustness(f, s, physical_interval(t), semantics, grid);
         }
-        return robustness(f, s, exact_time(t), semantics, grid);
-    }, py::arg("formula"), py::arg("signal"), py::arg("time"), py::arg("semantics"), py::arg("grid") = STLContinuousMonitorOptions());
+        return robustness(f, s, exact_time(t), semantics, grid); }, py::arg("formula"), py::arg("signal"), py::arg("time"), py::arg("semantics"), py::arg("grid") = STLContinuousMonitorOptions());
     m.def("smooth_robustness_enclosure", [](const STLFormula& f, const ValidatedContinuous& s, const py::object& t, const STLSmoothSemantics& semantics, const STLContinuousMonitorOptions& grid) {
         if (py::isinstance<py::tuple>(t) || py::isinstance<py::list>(t)) {
             return smooth_robustness_enclosure(f, s, physical_interval(t), semantics, grid);
         }
-        return smooth_robustness_enclosure(f, s, exact_time(t), semantics, grid);
-    }, py::arg("formula"), py::arg("signal"), py::arg("time"), py::arg("semantics") = STLSmoothSemantics(), py::arg("grid") = STLContinuousMonitorOptions());
-    m.def("smooth_robustness_enclosure_trace", [](const STLFormula& f, const ValidatedSampled& s, const STLSmoothSemantics& semantics) {
-        return smooth_robustness_enclosure_trace(f, s, semantics);
-    }, py::arg("formula"), py::arg("signal"), py::arg("semantics") = STLSmoothSemantics());
-    m.def("robustness_gradient", [](const STLFormula& f, const ApproximateSampled& s, const py::object& t, const STLSmoothSemantics& semantics) {
-        return robustness_gradient(f, s, exact_time(t), semantics);
-    }, py::arg("formula"), py::arg("signal"), py::arg("time"), py::arg("semantics"));
-    m.def("robustness_gradient", [](const STLFormula& f, const ValidatedSampled& s, const py::object& t, const STLSmoothSemantics& semantics) {
-        return robustness_gradient(f, s, exact_time(t), semantics);
-    }, py::arg("formula"), py::arg("signal"), py::arg("time"), py::arg("semantics"));
-    m.def("robustness_gradient", [](const STLFormula& f, const ApproximateContinuous& s, const py::object& t, const STLSmoothSemantics& semantics, const STLContinuousMonitorOptions& grid) {
-        return robustness_gradient(f, s, exact_time(t), semantics, grid);
-    }, py::arg("formula"), py::arg("signal"), py::arg("time"), py::arg("semantics"), py::arg("grid") = STLContinuousMonitorOptions());
+        return smooth_robustness_enclosure(f, s, exact_time(t), semantics, grid); }, py::arg("formula"), py::arg("signal"), py::arg("time"), py::arg("semantics") = STLSmoothSemantics(), py::arg("grid") = STLContinuousMonitorOptions());
+    m.def("smooth_robustness_enclosure_trace", [](const STLFormula& f, const ValidatedSampled& s, const STLSmoothSemantics& semantics) { return smooth_robustness_enclosure_trace(f, s, semantics); }, py::arg("formula"), py::arg("signal"), py::arg("semantics") = STLSmoothSemantics());
+    m.def("robustness_gradient", [](const STLFormula& f, const ApproximateSampled& s, const py::object& t, const STLSmoothSemantics& semantics) { return robustness_gradient(f, s, exact_time(t), semantics); }, py::arg("formula"), py::arg("signal"), py::arg("time"), py::arg("semantics"));
+    m.def("robustness_gradient", [](const STLFormula& f, const ValidatedSampled& s, const py::object& t, const STLSmoothSemantics& semantics) { return robustness_gradient(f, s, exact_time(t), semantics); }, py::arg("formula"), py::arg("signal"), py::arg("time"), py::arg("semantics"));
+    m.def("robustness_gradient", [](const STLFormula& f, const ApproximateContinuous& s, const py::object& t, const STLSmoothSemantics& semantics, const STLContinuousMonitorOptions& grid) { return robustness_gradient(f, s, exact_time(t), semantics, grid); }, py::arg("formula"), py::arg("signal"), py::arg("time"), py::arg("semantics"), py::arg("grid") = STLContinuousMonitorOptions());
     m.def("robustness_gradient", [](const STLFormula& f, const ValidatedContinuous& s, const py::object& t, const STLSmoothSemantics& semantics, const STLContinuousMonitorOptions& grid) {
         if (py::isinstance<py::tuple>(t) || py::isinstance<py::list>(t)) {
             return robustness_gradient(f, s, physical_interval(t), semantics, grid);
         }
-        return robustness_gradient(f, s, exact_time(t), semantics, grid);
-    }, py::arg("formula"), py::arg("signal"), py::arg("time"), py::arg("semantics"), py::arg("grid") = STLContinuousMonitorOptions());
-
+        return robustness_gradient(f, s, exact_time(t), semantics, grid); }, py::arg("formula"), py::arg("signal"), py::arg("time"), py::arg("semantics"), py::arg("grid") = STLContinuousMonitorOptions());
 }

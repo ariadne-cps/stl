@@ -43,8 +43,12 @@ struct STLFormula::Node {
     Node(STLFormulaKind k, std::optional<STLAtomicPredicate> p,
          std::optional<STLTimeInterval> i, std::vector<STLFormula> c)
         : kind(k), atom(std::move(p)), interval(std::move(i)), children(std::move(c)), horizon(0) {
-        for (const auto& child : children) { horizon = max(horizon, child.horizon()); }
-        if (interval) { horizon = horizon + interval->upper(); }
+        for (const auto& child: children) {
+            horizon = max(horizon, child.horizon());
+        }
+        if (interval) {
+            horizon = horizon + interval->upper();
+        }
     }
 };
 
@@ -57,7 +61,10 @@ STLFormula STLFormula::unary(STLFormulaKind kind, const STLFormula& a, std::opti
     return STLFormula(std::make_shared<Node>(Node{kind, {}, interval, {a}}));
 }
 STLFormula STLFormula::binary(STLFormulaKind kind, const STLFormula& a, const STLFormula& b, std::optional<STLTimeInterval> interval) {
-    return STLFormula(std::make_shared<Node>(Node{kind, {}, interval, {a, b}}));
+    return STLFormula(std::make_shared<Node>(Node{
+        kind, {},
+         interval, {a, b}
+    }));
 }
 STLFormulaKind STLFormula::kind() const { return _node->kind; }
 SizeType STLFormula::arity() const { return _node->children.size(); }
@@ -72,11 +79,17 @@ Set<Identifier> STLFormula::variables() const {
     while (!pending.empty()) {
         const auto f = pending.back();
         pending.pop_back();
-        if (!visited.insert(f.node_identity()).second) { continue; }
-        if (f.kind() == STLFormulaKind::Atom) {
-            for (const auto& name : f.atomic_predicate().variables()) { result.insert(name); }
+        if (!visited.insert(f.node_identity()).second) {
+            continue;
         }
-        for (SizeType i = 0; i < f.arity(); ++i) { pending.push_back(f.child(i)); }
+        if (f.kind() == STLFormulaKind::Atom) {
+            for (const auto& name: f.atomic_predicate().variables()) {
+                result.insert(name);
+            }
+        }
+        for (SizeType i = 0; i < f.arity(); ++i) {
+            pending.push_back(f.child(i));
+        }
     }
     return result;
 }
@@ -110,21 +123,32 @@ class NormalForm {
 
     STLFormula compute(const STLFormula& f, bool negated) {
         switch (f.kind()) {
-            case STLFormulaKind::TrueConstant: return negated ? falsity() : truth();
-            case STLFormulaKind::FalseConstant: return negated ? truth() : falsity();
-            case STLFormulaKind::Atom: return negated ? predicate(f.atomic_predicate().complement()) : f;
-            case STLFormulaKind::Not: return transform(f.child(0), !negated);
-            case STLFormulaKind::And: return negated ? transform(f.child(0), true) || transform(f.child(1), true)
-                                                    : transform(f.child(0), false) && transform(f.child(1), false);
-            case STLFormulaKind::Or: return negated ? transform(f.child(0), true) && transform(f.child(1), true)
-                                                   : transform(f.child(0), false) || transform(f.child(1), false);
-            case STLFormulaKind::Always: return negated ? F(transform(f.child(0), true), f.interval()) : G(transform(f.child(0), false), f.interval());
-            case STLFormulaKind::Eventually: return negated ? G(transform(f.child(0), true), f.interval()) : F(transform(f.child(0), false), f.interval());
-            case STLFormulaKind::Until: return negated ? R(transform(f.child(0), true), transform(f.child(1), true), f.interval())
-                                                       : U(transform(f.child(0), false), transform(f.child(1), false), f.interval());
-            case STLFormulaKind::Release: return negated ? U(transform(f.child(0), true), transform(f.child(1), true), f.interval())
-                                                         : R(transform(f.child(0), false), transform(f.child(1), false), f.interval());
-            default: throw std::logic_error("Unknown STL formula node");
+            case STLFormulaKind::TrueConstant:
+                return negated ? falsity() : truth();
+            case STLFormulaKind::FalseConstant:
+                return negated ? truth() : falsity();
+            case STLFormulaKind::Atom:
+                return negated ? predicate(f.atomic_predicate().complement()) : f;
+            case STLFormulaKind::Not:
+                return transform(f.child(0), !negated);
+            case STLFormulaKind::And:
+                return negated ? transform(f.child(0), true) || transform(f.child(1), true)
+                               : transform(f.child(0), false) && transform(f.child(1), false);
+            case STLFormulaKind::Or:
+                return negated ? transform(f.child(0), true) && transform(f.child(1), true)
+                               : transform(f.child(0), false) || transform(f.child(1), false);
+            case STLFormulaKind::Always:
+                return negated ? F(transform(f.child(0), true), f.interval()) : G(transform(f.child(0), false), f.interval());
+            case STLFormulaKind::Eventually:
+                return negated ? G(transform(f.child(0), true), f.interval()) : F(transform(f.child(0), false), f.interval());
+            case STLFormulaKind::Until:
+                return negated ? R(transform(f.child(0), true), transform(f.child(1), true), f.interval())
+                               : U(transform(f.child(0), false), transform(f.child(1), false), f.interval());
+            case STLFormulaKind::Release:
+                return negated ? U(transform(f.child(0), true), transform(f.child(1), true), f.interval())
+                               : R(transform(f.child(0), false), transform(f.child(1), false), f.interval());
+            default:
+                throw std::logic_error("Unknown STL formula node");
         }
     }
 
@@ -132,27 +156,41 @@ class NormalForm {
     STLFormula transform(const STLFormula& f, bool negated) {
         auto& cache = negated ? _negative : _positive;
         const auto found = cache.find(f.node_identity());
-        if (found != cache.end()) { return found->second; }
+        if (found != cache.end()) {
+            return found->second;
+        }
         return cache.emplace(f.node_identity(), compute(f, negated)).first->second;
     }
 };
 } // namespace
 Bool identical(const STLFormula& a, const STLFormula& b) {
     std::map<const void*, std::set<const void*>> visited;
-    std::vector<std::pair<STLFormula, STLFormula>> pending{{a, b}};
+    std::vector<std::pair<STLFormula, STLFormula>> pending{
+        {a, b}
+    };
     while (!pending.empty()) {
         const auto pair = pending.back();
         pending.pop_back();
         const auto& lhs = pair.first;
         const auto& rhs = pair.second;
-        if (lhs.node_identity() == rhs.node_identity()) { continue; }
-        if (!visited[lhs.node_identity()].insert(rhs.node_identity()).second) { continue; }
-        if (lhs.kind() != rhs.kind() || lhs.arity() != rhs.arity()) { return false; }
+        if (lhs.node_identity() == rhs.node_identity()) {
+            continue;
+        }
+        if (!visited[lhs.node_identity()].insert(rhs.node_identity()).second) {
+            continue;
+        }
+        if (lhs.kind() != rhs.kind() || lhs.arity() != rhs.arity()) {
+            return false;
+        }
         if (lhs.kind() == STLFormulaKind::Atom) {
-            if (!identical(lhs.atomic_predicate(), rhs.atomic_predicate())) { return false; }
+            if (!identical(lhs.atomic_predicate(), rhs.atomic_predicate())) {
+                return false;
+            }
         }
         if (temporal(lhs.kind())) {
-            if (!(lhs.interval() == rhs.interval())) { return false; }
+            if (!(lhs.interval() == rhs.interval())) {
+                return false;
+            }
         }
         for (SizeType i = 0; i < lhs.arity(); ++i) {
             pending.emplace_back(lhs.child(i), rhs.child(i));
@@ -163,17 +201,28 @@ Bool identical(const STLFormula& a, const STLFormula& b) {
 STLFormula negation_normal_form(const STLFormula& f) { return NormalForm().transform(f, false); }
 std::ostream& operator<<(std::ostream& os, const STLFormula& f) {
     switch (f.kind()) {
-        case STLFormulaKind::TrueConstant: return os << "true";
-        case STLFormulaKind::FalseConstant: return os << "false";
-        case STLFormulaKind::Atom: return os << f.atomic_predicate();
-        case STLFormulaKind::Not: return os << "!(" << f.child(0) << ')';
-        case STLFormulaKind::And: return os << '(' << f.child(0) << " && " << f.child(1) << ')';
-        case STLFormulaKind::Or: return os << '(' << f.child(0) << " || " << f.child(1) << ')';
-        case STLFormulaKind::Always: return os << 'G' << f.interval() << '(' << f.child(0) << ')';
-        case STLFormulaKind::Eventually: return os << 'F' << f.interval() << '(' << f.child(0) << ')';
-        case STLFormulaKind::Until: return os << '(' << f.child(0) << " U" << f.interval() << ' ' << f.child(1) << ')';
-        case STLFormulaKind::Release: return os << '(' << f.child(0) << " R" << f.interval() << ' ' << f.child(1) << ')';
-        default: throw std::logic_error("Unknown STL formula node");
+        case STLFormulaKind::TrueConstant:
+            return os << "true";
+        case STLFormulaKind::FalseConstant:
+            return os << "false";
+        case STLFormulaKind::Atom:
+            return os << f.atomic_predicate();
+        case STLFormulaKind::Not:
+            return os << "!(" << f.child(0) << ')';
+        case STLFormulaKind::And:
+            return os << '(' << f.child(0) << " && " << f.child(1) << ')';
+        case STLFormulaKind::Or:
+            return os << '(' << f.child(0) << " || " << f.child(1) << ')';
+        case STLFormulaKind::Always:
+            return os << 'G' << f.interval() << '(' << f.child(0) << ')';
+        case STLFormulaKind::Eventually:
+            return os << 'F' << f.interval() << '(' << f.child(0) << ')';
+        case STLFormulaKind::Until:
+            return os << '(' << f.child(0) << " U" << f.interval() << ' ' << f.child(1) << ')';
+        case STLFormulaKind::Release:
+            return os << '(' << f.child(0) << " R" << f.interval() << ' ' << f.child(1) << ')';
+        default:
+            throw std::logic_error("Unknown STL formula node");
     }
 }
 } // namespace Ariadne

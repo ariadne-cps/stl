@@ -28,13 +28,14 @@
 #ifndef ARIADNE_ARIADNE_STL_HPP
 #define ARIADNE_ARIADNE_STL_HPP
 
-#include "ariadne-symbolic.hpp"
-#include "stl/time_interval.hpp"
-#include "stl/predicate.hpp"
 #include "stl/formula.hpp"
-#include "stl/signal.hpp"
-#include "stl/monitor.hpp"
-#include "stl/semantics.hpp"
 #include "stl/gradient.hpp"
+#include "stl/monitor.hpp"
+#include "stl/predicate.hpp"
+#include "stl/semantics.hpp"
+#include "stl/signal.hpp"
+#include "stl/time_interval.hpp"
+
+#include "ariadne-symbolic.hpp"
 
 #endif // ARIADNE_ARIADNE_STL_HPP

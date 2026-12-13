@@ -37,7 +37,10 @@
 namespace Ariadne {
 
 /** @brief Comparison of a scalar expression or function with zero. */
-enum class STLComparison { Less, LessEqual, Greater, GreaterEqual };
+enum class STLComparison { Less,
+                           LessEqual,
+                           Greater,
+                           GreaterEqual };
 
 /** @brief An atomic predicate, preserving the strictness of its relation. */
 class STLAtomicPredicate {

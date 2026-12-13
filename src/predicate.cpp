@@ -35,11 +35,16 @@ namespace Ariadne {
 namespace {
 STLComparison comparison_of(const ContinuousPredicate& p) {
     switch (p.code()) {
-        case OperatorCode::LT: return STLComparison::Less;
-        case OperatorCode::LEQ: return STLComparison::LessEqual;
-        case OperatorCode::GT: return STLComparison::Greater;
-        case OperatorCode::GEQ: return STLComparison::GreaterEqual;
-        default: throw std::invalid_argument("STL atom requires a single real inequality");
+        case OperatorCode::LT:
+            return STLComparison::Less;
+        case OperatorCode::LEQ:
+            return STLComparison::LessEqual;
+        case OperatorCode::GT:
+            return STLComparison::Greater;
+        case OperatorCode::GEQ:
+            return STLComparison::GreaterEqual;
+        default:
+            throw std::invalid_argument("STL atom requires a single real inequality");
     }
 }
 RealExpression expression_of(const ContinuousPredicate& p) {
@@ -48,20 +53,30 @@ RealExpression expression_of(const ContinuousPredicate& p) {
 }
 const char* comparison_text(STLComparison c) {
     switch (c) {
-        case STLComparison::Less: return "<";
-        case STLComparison::LessEqual: return "<=";
-        case STLComparison::Greater: return ">";
-        case STLComparison::GreaterEqual: return ">=";
-        default: throw std::invalid_argument("Unknown STL comparison");
+        case STLComparison::Less:
+            return "<";
+        case STLComparison::LessEqual:
+            return "<=";
+        case STLComparison::Greater:
+            return ">";
+        case STLComparison::GreaterEqual:
+            return ">=";
+        default:
+            throw std::invalid_argument("Unknown STL comparison");
     }
 }
 STLComparison complement_of(STLComparison c) {
     switch (c) {
-        case STLComparison::Less: return STLComparison::GreaterEqual;
-        case STLComparison::LessEqual: return STLComparison::Greater;
-        case STLComparison::Greater: return STLComparison::LessEqual;
-        case STLComparison::GreaterEqual: return STLComparison::Less;
-        default: throw std::invalid_argument("Unknown STL comparison");
+        case STLComparison::Less:
+            return STLComparison::GreaterEqual;
+        case STLComparison::LessEqual:
+            return STLComparison::Greater;
+        case STLComparison::Greater:
+            return STLComparison::LessEqual;
+        case STLComparison::GreaterEqual:
+            return STLComparison::Less;
+        default:
+            throw std::invalid_argument("Unknown STL comparison");
     }
 }
 } // namespace
@@ -83,12 +98,14 @@ const EffectiveScalarMultivariateFunction& STLAtomicPredicate::function() const 
     return std::get<EffectiveScalarMultivariateFunction>(_value);
 }
 Set<Identifier> STLAtomicPredicate::variables() const {
-    if (is_symbolic()) { return arguments(expression()); }
+    if (is_symbolic()) {
+        return arguments(expression());
+    }
     return {};
 }
 EffectiveScalarMultivariateFunction STLAtomicPredicate::margin(const RealSpace& space) const {
     if (is_symbolic()) {
-        for (const auto& name : variables()) {
+        for (const auto& name: variables()) {
             if (!space.contains(RealVariable(name))) {
                 throw std::invalid_argument("STL predicate variable missing from signal space");
             }
@@ -107,14 +124,21 @@ STLAtomicPredicate STLAtomicPredicate::complement() const {
                          : STLAtomicPredicate(function(), complement_of(_comparison));
 }
 Bool identical(const STLAtomicPredicate& a, const STLAtomicPredicate& b) {
-    if (a.comparison() != b.comparison() || a.is_symbolic() != b.is_symbolic()) { return false; }
-    if (a.is_symbolic()) { return identical(a.expression(), b.expression()); }
+    if (a.comparison() != b.comparison() || a.is_symbolic() != b.is_symbolic()) {
+        return false;
+    }
+    if (a.is_symbolic()) {
+        return identical(a.expression(), b.expression());
+    }
     return a.function().pointer() == b.function().pointer();
 }
 std::ostream& operator<<(std::ostream& os, const STLAtomicPredicate& p) {
     os << '(';
-    if (p.is_symbolic()) { os << p.expression(); }
-    else { os << p.function(); }
+    if (p.is_symbolic()) {
+        os << p.expression();
+    } else {
+        os << p.function();
+    }
     return os << ' ' << comparison_text(p.comparison()) << " 0)";
 }
 } // namespace Ariadne

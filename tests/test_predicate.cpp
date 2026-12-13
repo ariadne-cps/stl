@@ -25,11 +25,11 @@
  *  @brief Semantic and numerical tests of STL predicate.
  */
 
+#include <sstream>
+#include <stdexcept>
+
 #include "ariadne-stl.hpp"
 #include "ariadne-testing.hpp"
-
-#include <stdexcept>
-#include <sstream>
 
 using namespace Ariadne;
 
@@ -53,7 +53,11 @@ class Fixture : public Ariadne::Testing::ContextFixture {
         ARIADNE_TESTING_PROVE(!p.is_symbolic());
         ARIADNE_TESTING_EXPECT_SAME(p.margin(sp)(Vector<FloatDPBounds>{FloatDPBounds(3, dp)}), FloatDPBounds(-3, dp));
         Bool rejected = false;
-        try { (void)p.margin(RealSpace()); } catch (const std::invalid_argument&) { rejected = true; }
+        try {
+            (void)p.margin(RealSpace());
+        } catch (const std::invalid_argument&) {
+            rejected = true;
+        }
         ARIADNE_TESTING_PROVE(rejected);
     }
 };

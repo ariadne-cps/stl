@@ -25,11 +25,11 @@
  *  @brief Semantic and numerical tests of STL signal.
  */
 
+#include <sstream>
+#include <stdexcept>
+
 #include "ariadne-stl.hpp"
 #include "ariadne-testing.hpp"
-
-#include <stdexcept>
-#include <sstream>
 
 using namespace Ariadne;
 
@@ -44,28 +44,46 @@ class Fixture : public Ariadne::Testing::ContextFixture {
         ARIADNE_TESTING_PROVE(s.size() == 2);
         ARIADNE_TESTING_PROVE(s.index(Rational(1, 3)) == 1);
         Bool rejected = false;
-        try { s.append(Rational(1, 3), {FloatDPApproximation(4, dp)}); }
-        catch (const std::invalid_argument&) { rejected = true; }
+        try {
+            s.append(Rational(1, 3), {FloatDPApproximation(4, dp)});
+        } catch (const std::invalid_argument&) {
+            rejected = true;
+        }
         ARIADNE_TESTING_PROVE(rejected);
         ARIADNE_TESTING_PROVE(s.size() == 2);
         rejected = false;
-        try { (void)s.index(Rational(1, 4)); } catch (const std::invalid_argument&) { rejected = true; }
+        try {
+            (void)s.index(Rational(1, 4));
+        } catch (const std::invalid_argument&) {
+            rejected = true;
+        }
         ARIADNE_TESTING_PROVE(rejected);
     }
     void test_index_boundaries() {
         RealVariable x("x");
         STLSampledSignal s(RealSpace({x}));
         Bool rejected = false;
-        try { (void)s.index(0); } catch (const std::invalid_argument&) { rejected = true; }
+        try {
+            (void)s.index(0);
+        } catch (const std::invalid_argument&) {
+            rejected = true;
+        }
         ARIADNE_TESTING_PROVE(rejected);
         s.append(0, {FloatDPApproximation(1, dp)});
         ARIADNE_TESTING_PROVE(s.index(0) == 0);
         rejected = false;
-        try { (void)s.index(1); } catch (const std::invalid_argument&) { rejected = true; }
+        try {
+            (void)s.index(1);
+        } catch (const std::invalid_argument&) {
+            rejected = true;
+        }
         ARIADNE_TESTING_PROVE(rejected);
         rejected = false;
-        try { s.append(-1, {FloatDPApproximation(2, dp)}); }
-        catch (const std::invalid_argument&) { rejected = true; }
+        try {
+            s.append(-1, {FloatDPApproximation(2, dp)});
+        } catch (const std::invalid_argument&) {
+            rejected = true;
+        }
         ARIADNE_TESTING_PROVE(rejected);
         ARIADNE_TESTING_PROVE(s.size() == 1);
     }
@@ -73,33 +91,40 @@ class Fixture : public Ariadne::Testing::ContextFixture {
         RealVariable x("x");
         RealSpace sp({x});
         FunctionalDiscreteTimeSignal<ApproximateTag> s(sp, Integer(2), 3,
-            [](const Integer& k) { return FloatDPApproximationPoint(Vector<FloatDPApproximation>{FloatDPApproximation(k.get_si(), dp)}); });
+                                                       [](const Integer& k) { return FloatDPApproximationPoint(Vector<FloatDPApproximation>{FloatDPApproximation(k.get_si(), dp)}); });
         auto p = predicate(RealExpression(x) >= 2);
         ARIADNE_TESTING_PROVE(satisfies(G(p, {0, 2}), s, 2));
         ARIADNE_TESTING_PROVE(s.step(2) == Integer(4));
-        FunctionalContinuousTimeSignal<ValidatedTag> c(sp, RationalInterval(Rational(0), Rational(2)),
-            [](const Rational&) { return stl_compact_set(FloatDPExactBox{FloatDPExactInterval(FloatDP(1, dp), FloatDP(2, dp))}); },
-            [](const RationalInterval&) { return stl_compact_set(FloatDPExactBox{FloatDPExactInterval(FloatDP(0, dp), FloatDP(3, dp))}); });
+        FunctionalContinuousTimeSignal<ValidatedTag> c(sp, RationalInterval(Rational(0), Rational(2)), [](const Rational&) { return stl_compact_set(FloatDPExactBox{FloatDPExactInterval(FloatDP(1, dp), FloatDP(2, dp))}); }, [](const RationalInterval&) { return stl_compact_set(FloatDPExactBox{FloatDPExactInterval(FloatDP(0, dp), FloatDP(3, dp))}); });
         ARIADNE_TESTING_PROVE(c.domain().lower_bound() == Rational(0));
         ARIADNE_TESTING_PROVE(c.domain().upper_bound() == Rational(2));
         auto f = make_function(sp, RealExpression(x));
         ARIADNE_TESTING_EXPECT_SAME(c.evaluate_range(f, Rational(1)), FloatDPBounds(1, 2, dp));
         ARIADNE_TESTING_EXPECT_SAME(c.evaluate_range(f, RationalInterval(Rational(0), Rational(2))), FloatDPBounds(0, 3, dp));
         Bool rejected = false;
-        try { (void)c.evaluate_range(f, Rational(3)); }
-        catch (const std::invalid_argument&) { rejected = true; }
+        try {
+            (void)c.evaluate_range(f, Rational(3));
+        } catch (const std::invalid_argument&) {
+            rejected = true;
+        }
         ARIADNE_TESTING_PROVE(rejected);
         rejected = false;
-        try { (void)c.evaluate_range(f, RationalInterval(Rational(0), Rational(3))); }
-        catch (const std::invalid_argument&) { rejected = true; }
+        try {
+            (void)c.evaluate_range(f, RationalInterval(Rational(0), Rational(3)));
+        } catch (const std::invalid_argument&) {
+            rejected = true;
+        }
         ARIADNE_TESTING_PROVE(rejected);
     }
     void test_dimensions() {
         RealVariable x("x"), y("y");
         ValidatedSTLSampledSignal s(RealSpace({x, y}));
         Bool rejected = false;
-        try { s.append(0, {FloatDPBounds(1, dp)}); }
-        catch (const std::invalid_argument&) { rejected = true; }
+        try {
+            s.append(0, {FloatDPBounds(1, dp)});
+        } catch (const std::invalid_argument&) {
+            rejected = true;
+        }
         ARIADNE_TESTING_PROVE(rejected);
         ARIADNE_TESTING_PROVE(s.empty());
         s.append(0, {FloatDPBounds(1, 2, dp), FloatDPBounds(3, 4, dp)});
@@ -122,22 +147,32 @@ class Fixture : public Ariadne::Testing::ContextFixture {
         ARIADNE_TESTING_EXPECT_SAME(signal.evaluate_range(linear, singleton), FloatDPBounds(1, 2, dp));
         ARIADNE_TESTING_EXPECT_SAME(stl_observation_range(linear, signal.range(singleton)), FloatDPBounds(1, 2, dp));
         Bool rejected = false;
-        try { (void)signal.range(RationalInterval(Rational(1), Rational(1))); }
-        catch (const std::invalid_argument&) { rejected = true; }
+        try {
+            (void)signal.range(RationalInterval(Rational(1), Rational(1)));
+        } catch (const std::invalid_argument&) {
+            rejected = true;
+        }
         ARIADNE_TESTING_PROVE(rejected);
         rejected = false;
-        try { (void)signal.evaluate_range(linear, RationalInterval(Rational(0), Rational(3))); }
-        catch (const std::invalid_argument&) { rejected = true; }
+        try {
+            (void)signal.evaluate_range(linear, RationalInterval(Rational(0), Rational(3)));
+        } catch (const std::invalid_argument&) {
+            rejected = true;
+        }
         ARIADNE_TESTING_PROVE(rejected);
         const ValidatedSTLSampledSignal empty(sp);
         rejected = false;
-        try { (void)empty.range(time); } catch (const std::invalid_argument&) { rejected = true; }
+        try {
+            (void)empty.range(time);
+        } catch (const std::invalid_argument&) {
+            rejected = true;
+        }
         ARIADNE_TESTING_PROVE(rejected);
         const FunctionalDiscreteTimeSignal<ValidatedTag> steps(sp, Integer(2), 3,
-            [](const Integer& k) {
-                const FloatDP value(k, dp);
-                return stl_compact_set(FloatDPExactBox{FloatDPExactInterval(value, value)});
-            });
+                                                               [](const Integer& k) {
+                                                                   const FloatDP value(k, dp);
+                                                                   return stl_compact_set(FloatDPExactBox{FloatDPExactInterval(value, value)});
+                                                               });
         const RationalInterval step_window(Rational(2), Rational(4));
         ARIADNE_TESTING_EXPECT_SAME(steps.evaluate_range(linear, step_window), FloatDPBounds(2, 4, dp));
         ARIADNE_TESTING_EXPECT_SAME(stl_observation_range(linear, steps.range(step_window)), FloatDPBounds(2, 4, dp));
@@ -146,20 +181,23 @@ class Fixture : public Ariadne::Testing::ContextFixture {
         RealVariable x("x");
         RealSpace sp({x});
         const FunctionalContinuousTimeSignal<ApproximateTag> signal(sp, RationalInterval(Rational(0), Rational(2)),
-            [](const Rational& t) {
-                return FloatDPApproximationPoint(Vector<FloatDPApproximation>{FloatDPApproximation(t, dp)});
-            });
+                                                                    [](const Rational& t) {
+                                                                        return FloatDPApproximationPoint(Vector<FloatDPApproximation>{FloatDPApproximation(t, dp)});
+                                                                    });
         const auto f = make_function(sp, sqr(RealExpression(x)));
         ARIADNE_TESTING_PROVE(signal.evaluate_range(f, Rational(2)).raw() == 4);
         const FunctionalDiscreteTimeSignal<ApproximateTag> nonfinite(sp, Integer(0), 1,
-            [](const Integer&) {
-                return FloatDPApproximationPoint(Vector<FloatDPApproximation>{FloatDPApproximation(FloatDP::inf(dp))});
-            });
+                                                                     [](const Integer&) {
+                                                                         return FloatDPApproximationPoint(Vector<FloatDPApproximation>{FloatDPApproximation(FloatDP::inf(dp))});
+                                                                     });
         Bool rejected = false;
-        try { (void)nonfinite.evaluate(Integer(0)); } catch (const std::invalid_argument&) { rejected = true; }
+        try {
+            (void)nonfinite.evaluate(Integer(0));
+        } catch (const std::invalid_argument&) {
+            rejected = true;
+        }
         ARIADNE_TESTING_PROVE(rejected);
     }
-
 };
 int main(int argc, char** argv) {
     ARIADNE_TESTING_SUITE("test_signal");
