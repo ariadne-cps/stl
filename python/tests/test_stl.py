@@ -92,7 +92,7 @@ def test_continuous_monitor():
         robustness(G(p, (0, 2)), approximate, 0, STLContinuousMonitorOptions(1, 1))
 
 
-def test_smooth_robustness()
+def test_smooth_robustness():
     import math
     x = RealVariable("x")
     space = RealSpace([x])
