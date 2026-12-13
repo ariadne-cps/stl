@@ -29,8 +29,9 @@
 
 #include <map>
 #include <set>
-#include <stdexcept>
 #include <utility>
+
+#include "formula_dispatch.hpp"
 
 namespace Ariadne {
 struct STLFormula::Node {
@@ -54,15 +55,22 @@ struct STLFormula::Node {
 
 STLFormula::STLFormula(std::shared_ptr<const Node> node) : _node(std::move(node)) {}
 STLFormula::STLFormula(Bool value)
-    : STLFormula(std::make_shared<Node>(Node{value ? STLFormulaKind::TrueConstant : STLFormulaKind::FalseConstant, {}, {}, {}})) {}
+    : STLFormula(std::make_shared<Node>(Node{
+          value ? STLFormulaDetail::checked_kind<STLFormulaKind::TrueConstant>()
+                : STLFormulaDetail::checked_kind<STLFormulaKind::FalseConstant>(),
+          {},
+          {},
+          {}})) {}
 STLFormula::STLFormula(const STLAtomicPredicate& atom)
-    : STLFormula(std::make_shared<Node>(Node{STLFormulaKind::Atom, atom, {}, {}})) {}
-STLFormula STLFormula::unary(STLFormulaKind kind, const STLFormula& a, std::optional<STLTimeInterval> interval) {
-    return STLFormula(std::make_shared<Node>(Node{kind, {}, interval, {a}}));
+    : STLFormula(std::make_shared<Node>(Node{STLFormulaDetail::checked_kind<STLFormulaKind::Atom>(), atom, {}, {}})) {}
+template<STLFormulaKind Kind>
+STLFormula STLFormula::unary(const STLFormula& a, std::optional<STLTimeInterval> interval) {
+    return STLFormula(std::make_shared<Node>(Node{STLFormulaDetail::checked_kind<Kind>(), {}, interval, {a}}));
 }
-STLFormula STLFormula::binary(STLFormulaKind kind, const STLFormula& a, const STLFormula& b, std::optional<STLTimeInterval> interval) {
+template<STLFormulaKind Kind>
+STLFormula STLFormula::binary(const STLFormula& a, const STLFormula& b, std::optional<STLTimeInterval> interval) {
     return STLFormula(std::make_shared<Node>(Node{
-        kind, {},
+        STLFormulaDetail::checked_kind<Kind>(), {},
          interval, {a, b}
     }));
 }
@@ -101,14 +109,14 @@ STLFormula predicate(const STLAtomicPredicate& p) { return STLFormula(p); }
 STLFormula predicate(const ContinuousPredicate& p) { return predicate(STLAtomicPredicate(p)); }
 STLFormula predicate(const RealExpression& e, STLComparison c) { return predicate(STLAtomicPredicate(e, c)); }
 STLFormula predicate(const EffectiveScalarMultivariateFunction& f, STLComparison c) { return predicate(STLAtomicPredicate(f, c)); }
-STLFormula operator!(const STLFormula& a) { return STLFormula::unary(STLFormulaKind::Not, a, {}); }
-STLFormula operator&&(const STLFormula& a, const STLFormula& b) { return STLFormula::binary(STLFormulaKind::And, a, b, {}); }
-STLFormula operator||(const STLFormula& a, const STLFormula& b) { return STLFormula::binary(STLFormulaKind::Or, a, b, {}); }
+STLFormula operator!(const STLFormula& a) { return STLFormula::unary<STLFormulaKind::Not>(a, {}); }
+STLFormula operator&&(const STLFormula& a, const STLFormula& b) { return STLFormula::binary<STLFormulaKind::And>(a, b, {}); }
+STLFormula operator||(const STLFormula& a, const STLFormula& b) { return STLFormula::binary<STLFormulaKind::Or>(a, b, {}); }
 STLFormula implies(const STLFormula& a, const STLFormula& b) { return !a || b; }
-STLFormula always(const STLFormula& a, const STLTimeInterval& i) { return STLFormula::unary(STLFormulaKind::Always, a, i); }
-STLFormula eventually(const STLFormula& a, const STLTimeInterval& i) { return STLFormula::unary(STLFormulaKind::Eventually, a, i); }
-STLFormula until(const STLFormula& a, const STLFormula& b, const STLTimeInterval& i) { return STLFormula::binary(STLFormulaKind::Until, a, b, i); }
-STLFormula release(const STLFormula& a, const STLFormula& b, const STLTimeInterval& i) { return STLFormula::binary(STLFormulaKind::Release, a, b, i); }
+STLFormula always(const STLFormula& a, const STLTimeInterval& i) { return STLFormula::unary<STLFormulaKind::Always>(a, i); }
+STLFormula eventually(const STLFormula& a, const STLTimeInterval& i) { return STLFormula::unary<STLFormulaKind::Eventually>(a, i); }
+STLFormula until(const STLFormula& a, const STLFormula& b, const STLTimeInterval& i) { return STLFormula::binary<STLFormulaKind::Until>(a, b, i); }
+STLFormula release(const STLFormula& a, const STLFormula& b, const STLTimeInterval& i) { return STLFormula::binary<STLFormulaKind::Release>(a, b, i); }
 
 namespace {
 Bool temporal(STLFormulaKind k) {
@@ -122,34 +130,35 @@ class NormalForm {
     std::map<const void*, STLFormula> _negative;
 
     STLFormula compute(const STLFormula& f, bool negated) {
-        switch (f.kind()) {
-            case STLFormulaKind::TrueConstant:
+        return STLFormulaDetail::dispatch(f.kind(), [&](auto tag) -> STLFormula {
+            constexpr auto kind = decltype(tag)::value;
+            if constexpr (kind == STLFormulaKind::TrueConstant) {
                 return negated ? falsity() : truth();
-            case STLFormulaKind::FalseConstant:
+            } else if constexpr (kind == STLFormulaKind::FalseConstant) {
                 return negated ? truth() : falsity();
-            case STLFormulaKind::Atom:
+            } else if constexpr (kind == STLFormulaKind::Atom) {
                 return negated ? predicate(f.atomic_predicate().complement()) : f;
-            case STLFormulaKind::Not:
+            } else if constexpr (kind == STLFormulaKind::Not) {
                 return transform(f.child(0), !negated);
-            case STLFormulaKind::And:
+            } else if constexpr (kind == STLFormulaKind::And) {
                 return negated ? transform(f.child(0), true) || transform(f.child(1), true)
                                : transform(f.child(0), false) && transform(f.child(1), false);
-            case STLFormulaKind::Or:
+            } else if constexpr (kind == STLFormulaKind::Or) {
                 return negated ? transform(f.child(0), true) && transform(f.child(1), true)
                                : transform(f.child(0), false) || transform(f.child(1), false);
-            case STLFormulaKind::Always:
+            } else if constexpr (kind == STLFormulaKind::Always) {
                 return negated ? F(transform(f.child(0), true), f.interval()) : G(transform(f.child(0), false), f.interval());
-            case STLFormulaKind::Eventually:
+            } else if constexpr (kind == STLFormulaKind::Eventually) {
                 return negated ? G(transform(f.child(0), true), f.interval()) : F(transform(f.child(0), false), f.interval());
-            case STLFormulaKind::Until:
+            } else if constexpr (kind == STLFormulaKind::Until) {
                 return negated ? R(transform(f.child(0), true), transform(f.child(1), true), f.interval())
                                : U(transform(f.child(0), false), transform(f.child(1), false), f.interval());
-            case STLFormulaKind::Release:
+            } else {
+                static_assert(kind == STLFormulaKind::Release);
                 return negated ? U(transform(f.child(0), true), transform(f.child(1), true), f.interval())
                                : R(transform(f.child(0), false), transform(f.child(1), false), f.interval());
-        }
-        // Keep the switch exhaustive so newly introduced kinds require a case.
-        throw std::logic_error("Unknown STL formula node");
+            }
+        });
     }
 
   public:
@@ -201,29 +210,30 @@ Bool identical(const STLFormula& a, const STLFormula& b) {
 }
 STLFormula negation_normal_form(const STLFormula& f) { return NormalForm().transform(f, false); }
 std::ostream& operator<<(std::ostream& os, const STLFormula& f) {
-    switch (f.kind()) {
-        case STLFormulaKind::TrueConstant:
+    return STLFormulaDetail::dispatch(f.kind(), [&](auto tag) -> std::ostream& {
+        constexpr auto kind = decltype(tag)::value;
+        if constexpr (kind == STLFormulaKind::TrueConstant) {
             return os << "true";
-        case STLFormulaKind::FalseConstant:
+        } else if constexpr (kind == STLFormulaKind::FalseConstant) {
             return os << "false";
-        case STLFormulaKind::Atom:
+        } else if constexpr (kind == STLFormulaKind::Atom) {
             return os << f.atomic_predicate();
-        case STLFormulaKind::Not:
+        } else if constexpr (kind == STLFormulaKind::Not) {
             return os << "!(" << f.child(0) << ')';
-        case STLFormulaKind::And:
+        } else if constexpr (kind == STLFormulaKind::And) {
             return os << '(' << f.child(0) << " && " << f.child(1) << ')';
-        case STLFormulaKind::Or:
+        } else if constexpr (kind == STLFormulaKind::Or) {
             return os << '(' << f.child(0) << " || " << f.child(1) << ')';
-        case STLFormulaKind::Always:
+        } else if constexpr (kind == STLFormulaKind::Always) {
             return os << 'G' << f.interval() << '(' << f.child(0) << ')';
-        case STLFormulaKind::Eventually:
+        } else if constexpr (kind == STLFormulaKind::Eventually) {
             return os << 'F' << f.interval() << '(' << f.child(0) << ')';
-        case STLFormulaKind::Until:
+        } else if constexpr (kind == STLFormulaKind::Until) {
             return os << '(' << f.child(0) << " U" << f.interval() << ' ' << f.child(1) << ')';
-        case STLFormulaKind::Release:
+        } else {
+            static_assert(kind == STLFormulaKind::Release);
             return os << '(' << f.child(0) << " R" << f.interval() << ' ' << f.child(1) << ')';
-    }
-    // Keep the switch exhaustive so newly introduced kinds require a case.
-    throw std::logic_error("Unknown STL formula node");
+        }
+    });
 }
 } // namespace Ariadne

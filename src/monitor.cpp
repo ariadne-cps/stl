@@ -32,6 +32,7 @@
 #include <type_traits>
 #include <utility>
 
+#include "formula_dispatch.hpp"
 #include "function/taylor_model.hpp"
 #include "stl/gradient.hpp"
 
@@ -598,30 +599,31 @@ class MonitorEngine {
     }
 
     Value compute(const STLFormula& f, const TimeWindow& t, STLSmoothMode mode) {
-        switch (f.kind()) {
-            case STLFormulaKind::TrueConstant:
+        return STLFormulaDetail::dispatch(f.kind(), [&](auto tag) -> Value {
+            constexpr auto kind = decltype(tag)::value;
+            if constexpr (kind == STLFormulaKind::TrueConstant) {
                 return _policy.constant(true);
-            case STLFormulaKind::FalseConstant:
+            } else if constexpr (kind == STLFormulaKind::FalseConstant) {
                 return _policy.constant(false);
-            case STLFormulaKind::Atom:
+            } else if constexpr (kind == STLFormulaKind::Atom) {
                 return atom(f.atomic_predicate(), t);
-            case STLFormulaKind::Not:
+            } else if constexpr (kind == STLFormulaKind::Not) {
                 return _policy.negate(evaluate(f.child(0), t, dual_mode(mode)));
-            case STLFormulaKind::And:
+            } else if constexpr (kind == STLFormulaKind::And) {
                 return binary(evaluate(f.child(0), t, mode), evaluate(f.child(1), t, mode), mode, true);
-            case STLFormulaKind::Or:
+            } else if constexpr (kind == STLFormulaKind::Or) {
                 return binary(evaluate(f.child(0), t, mode), evaluate(f.child(1), t, mode), mode, false);
-            case STLFormulaKind::Always:
+            } else if constexpr (kind == STLFormulaKind::Always) {
                 return temporal(f, t, mode, true);
-            case STLFormulaKind::Eventually:
+            } else if constexpr (kind == STLFormulaKind::Eventually) {
                 return temporal(f, t, mode, false);
-            case STLFormulaKind::Until:
+            } else if constexpr (kind == STLFormulaKind::Until) {
                 return until_or_release(f, t, mode, false);
-            case STLFormulaKind::Release:
+            } else {
+                static_assert(kind == STLFormulaKind::Release);
                 return until_or_release(f, t, mode, true);
-            default:
-                throw std::logic_error("Unknown STL formula node");
-        }
+            }
+        });
     }
 
     Value evaluate(const STLFormula& f, const TimeWindow& t, STLSmoothMode mode) {

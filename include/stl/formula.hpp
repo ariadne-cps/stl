@@ -54,8 +54,10 @@ class STLFormula {
     struct Node;
     std::shared_ptr<const Node> _node;
     explicit STLFormula(std::shared_ptr<const Node>);
-    static STLFormula unary(STLFormulaKind, const STLFormula&, std::optional<STLTimeInterval>);
-    static STLFormula binary(STLFormulaKind, const STLFormula&, const STLFormula&, std::optional<STLTimeInterval>);
+    template<STLFormulaKind Kind>
+    static STLFormula unary(const STLFormula&, std::optional<STLTimeInterval>);
+    template<STLFormulaKind Kind>
+    static STLFormula binary(const STLFormula&, const STLFormula&, std::optional<STLTimeInterval>);
 
   public:
     /** @brief Construct a truth constant. */
