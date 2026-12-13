@@ -39,3 +39,20 @@ def test_validated_stl():
     assert r.lower().raw().get_d() == 1
     assert r.upper().raw().get_d() == 1
     assert definitely(satisfies(G(p, (0, 1)), signal, 0))
+
+
+def test_discrete_signal_interface():
+    x = RealVariable("x")
+    signal = ApproximateDiscreteTimeSignal(RealSpace([x]), 2, 3,
+        lambda k: FloatDPApproximationPoint([FloatDPApproximation(2, dp)]))
+    assert satisfies(G(predicate(RealExpression(x) >= Real(2)), (0, 2)), signal, 2)
+    assert signal.step(2) == Integer(4)
+
+
+def test_continuous_signal_interface():
+    x = RealVariable("x")
+    signal = ApproximateContinuousTimeSignal(RealSpace([x]), (0, 2),
+        lambda t: FloatDPApproximationPoint([FloatDPApproximation(1, dp)]))
+    assert signal.evaluate(1).dimension() == 1
+    with pytest.raises(ValueError):
+        signal.evaluate(3)

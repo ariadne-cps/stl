@@ -53,14 +53,15 @@ template<> struct MonitorTraits<FloatDPBounds> {
     }
 };
 
-template<class X>
+template<class P>
 class SampleMonitor {
   public:
+    using X = typename STLSignalTraits<P>::ScalarType;
     using Truth = typename MonitorTraits<X>::Truth;
     struct Result { Truth satisfaction; X margin; };
 
   private:
-    const BasicSTLSampledSignal<X>& _signal;
+    const SampledSignalInterface<P>& _signal;
     std::map<const void*, std::map<SizeType, Result>> _cache;
     std::map<const STLAtomicPredicate*, EffectiveScalarMultivariateFunction> _functions;
 
@@ -79,7 +80,7 @@ class SampleMonitor {
     Result atom(const STLAtomicPredicate& p, SizeType i) {
         auto it = _functions.find(&p);
         if (it == _functions.end()) { it = _functions.emplace(&p, p.margin(_signal.space())).first; }
-        const X value = it->second(_signal.values(i));
+        const X value = _signal.evaluate_range(it->second, i);
         const Bool strict = p.comparison() == STLComparison::Less || p.comparison() == STLComparison::Greater;
         return {MonitorTraits<X>::classify(value, strict), value};
     }
@@ -133,7 +134,7 @@ class SampleMonitor {
     }
 
   public:
-    explicit SampleMonitor(const BasicSTLSampledSignal<X>& signal) : _signal(signal) {}
+    explicit SampleMonitor(const SampledSignalInterface<P>& signal) : _signal(signal) {}
     Result evaluate(const STLFormula& f, SizeType i) {
         auto& table = _cache[f.node_identity()];
         const auto found = table.find(i);
@@ -166,28 +167,28 @@ class SampleMonitor {
 };
 } // namespace
 
-Bool satisfies(const STLFormula& f, const STLSampledSignal& s, const Rational& t) {
-    return SampleMonitor<FloatDPApproximation>(s).at(f, t).satisfaction;
+Bool satisfies(const STLFormula& f, const SampledSignalInterface<ApproximateTag>& s, const Rational& t) {
+    return SampleMonitor<ApproximateTag>(s).at(f, t).satisfaction;
 }
-ValidatedKleenean satisfies(const STLFormula& f, const ValidatedSTLSampledSignal& s, const Rational& t) {
-    return SampleMonitor<FloatDPBounds>(s).at(f, t).satisfaction;
+ValidatedKleenean satisfies(const STLFormula& f, const SampledSignalInterface<ValidatedTag>& s, const Rational& t) {
+    return SampleMonitor<ValidatedTag>(s).at(f, t).satisfaction;
 }
-FloatDPApproximation robustness(const STLFormula& f, const STLSampledSignal& s, const Rational& t) {
-    return SampleMonitor<FloatDPApproximation>(s).at(f, t).margin;
+FloatDPApproximation robustness(const STLFormula& f, const SampledSignalInterface<ApproximateTag>& s, const Rational& t) {
+    return SampleMonitor<ApproximateTag>(s).at(f, t).margin;
 }
-FloatDPBounds robustness(const STLFormula& f, const ValidatedSTLSampledSignal& s, const Rational& t) {
-    return SampleMonitor<FloatDPBounds>(s).at(f, t).margin;
+FloatDPBounds robustness(const STLFormula& f, const SampledSignalInterface<ValidatedTag>& s, const Rational& t) {
+    return SampleMonitor<ValidatedTag>(s).at(f, t).margin;
 }
-std::vector<Bool> satisfaction_trace(const STLFormula& f, const STLSampledSignal& s) {
-    return SampleMonitor<FloatDPApproximation>(s).truths(f);
+std::vector<Bool> satisfaction_trace(const STLFormula& f, const SampledSignalInterface<ApproximateTag>& s) {
+    return SampleMonitor<ApproximateTag>(s).truths(f);
 }
-std::vector<ValidatedKleenean> satisfaction_trace(const STLFormula& f, const ValidatedSTLSampledSignal& s) {
-    return SampleMonitor<FloatDPBounds>(s).truths(f);
+std::vector<ValidatedKleenean> satisfaction_trace(const STLFormula& f, const SampledSignalInterface<ValidatedTag>& s) {
+    return SampleMonitor<ValidatedTag>(s).truths(f);
 }
-std::vector<FloatDPApproximation> robustness_trace(const STLFormula& f, const STLSampledSignal& s) {
-    return SampleMonitor<FloatDPApproximation>(s).margins(f);
+std::vector<FloatDPApproximation> robustness_trace(const STLFormula& f, const SampledSignalInterface<ApproximateTag>& s) {
+    return SampleMonitor<ApproximateTag>(s).margins(f);
 }
-std::vector<FloatDPBounds> robustness_trace(const STLFormula& f, const ValidatedSTLSampledSignal& s) {
-    return SampleMonitor<FloatDPBounds>(s).margins(f);
+std::vector<FloatDPBounds> robustness_trace(const STLFormula& f, const SampledSignalInterface<ValidatedTag>& s) {
+    return SampleMonitor<ValidatedTag>(s).margins(f);
 }
 } // namespace Ariadne

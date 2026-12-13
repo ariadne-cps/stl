@@ -56,24 +56,137 @@ std::vector<std::string> names_of(const Set<Identifier>& vars) {
     for (const auto& v : vars) { names.push_back(printed(v)); }
     return names;
 }
-template<class X>
-void export_signal(py::module& m, const char* name) {
-    using Signal = BasicSTLSampledSignal<X>;
-    py::class_<Signal>(m, name)
-        .def(py::init<const RealSpace&>())
-        .def("append", [](Signal& s, const py::object& t, const Vector<X>& values) { s.append(exact_time(t), values); })
-        .def("space", &Signal::space, py::return_value_policy::copy)
-        .def("dimension", &Signal::dimension)
-        .def("size", &Signal::size)
-        .def("__len__", &Signal::size)
-        .def("empty", &Signal::empty)
-        .def("time", &Signal::time, py::return_value_policy::copy)
-        .def("values", &Signal::values, py::return_value_policy::copy)
-        .def("index", [](const Signal& s, const py::object& t) { return s.index(exact_time(t)); });
-    m.def("satisfies", [](const STLFormula& f, const Signal& s, const py::object& t) { return satisfies(f, s, exact_time(t)); });
-    m.def("robustness", [](const STLFormula& f, const Signal& s, const py::object& t) { return robustness(f, s, exact_time(t)); });
-    m.def("satisfaction_trace", [](const STLFormula& f, const Signal& s) { return satisfaction_trace(f, s); });
-    m.def("robustness_trace", [](const STLFormula& f, const Signal& s) { return robustness_trace(f, s); });
+// Accept the Geometry handle, an exact box, or a registered Geometry interface.
+ValidatedEuclideanCompactSet state_set_from_python(const py::handle& obj) {
+    if (py::isinstance<ValidatedEuclideanCompactSet>(obj)) {
+        return py::cast<ValidatedEuclideanCompactSet>(obj);
+    }
+    if (py::isinstance<FloatDPExactBox>(obj)) {
+        return stl_compact_set(py::cast<FloatDPExactBox>(obj));
+    }
+    if (py::isinstance<ValidatedEuclideanCompactSetInterface>(obj)) {
+        const auto& source = py::cast<const ValidatedEuclideanCompactSetInterface&>(obj);
+        std::unique_ptr<SetInterfaceBase<RealVector>> copy(source.clone());
+        const auto* compact = dynamic_cast<const ValidatedEuclideanCompactSetInterface*>(copy.get());
+        if (!compact) { throw py::type_error("Invalid compact-set clone"); }
+        (void)copy.release();
+        return ValidatedEuclideanCompactSet(compact);
+    }
+    throw py::type_error("Expected a validated compact set or exact box");
+}
+Integer exact_step(const py::handle& obj) {
+    if (py::isinstance<py::int_>(obj)) { return Integer(py::cast<std::int64_t>(obj)); }
+    return py::cast<Integer>(obj);
+}
+RationalInterval physical_interval(const py::handle& obj) {
+    if (!py::isinstance<py::tuple>(obj) && !py::isinstance<py::list>(obj)) {
+        throw py::type_error("Expected a pair of physical-time endpoints");
+    }
+    auto seq = py::cast<py::sequence>(obj);
+    if (seq.size() != 2) { throw py::value_error("Expected two physical-time endpoints"); }
+    return RationalInterval(exact_time(seq[0]), exact_time(seq[1]));
+}
+py::tuple endpoints(const RationalInterval& time) {
+    return py::make_tuple(time.lower_bound(), time.upper_bound());
+}
+// Python receives the same abstract compact-set handle as C++.
+void export_signal_set(py::module& m) {
+    py::class_<ValidatedEuclideanCompactSet>(m, "ValidatedSTLStateSet")
+        .def(py::init([](const py::object& set) { return state_set_from_python(set); }))
+        .def("dimension", &ValidatedEuclideanCompactSet::dimension)
+        .def("bounding_box", &ValidatedEuclideanCompactSet::bounding_box)
+        .def("inside", &ValidatedEuclideanCompactSet::inside)
+        .def("separated", &ValidatedEuclideanCompactSet::separated);
+}
+template<class P>
+void export_signal(py::module& m, const char* name, const char* interface_name) {
+    using Interface = SampledSignalInterface<P>;
+    using Signal = BasicSTLSampledSignal<P>;
+    using Scalar = typename STLSignalTraits<P>::ScalarType;
+    py::class_<Interface>(m, interface_name)
+        .def("space", &Interface::space, py::return_value_policy::copy)
+        .def("dimension", &Interface::dimension)
+        .def("size", &Interface::size)
+        .def("__len__", &Interface::size)
+        .def("empty", &Interface::empty)
+        .def("time", &Interface::time)
+        .def("value", &Interface::value)
+        .def("evaluate", [](const Interface& s, const py::object& t) { return s.evaluate(exact_time(t)); })
+        .def("evaluate_range", &Interface::evaluate_range)
+        .def("index", [](const Interface& s, const py::object& t) { return s.index(exact_time(t)); });
+    auto cls = py::class_<Signal, Interface>(m, name);
+    cls.def(py::init<const RealSpace&>())
+        .def("append", [](Signal& s, const py::object& t, const Vector<Scalar>& values) { s.append(exact_time(t), values); });
+    if constexpr (Same<P, ApproximateTag>) {
+        cls.def("append_point", [](Signal& s, const py::object& t, const FloatDPApproximationPoint& point) { s.append_point(exact_time(t), point); });
+        cls.def("values", [](const Signal& s, SizeType i) { return s.value(i).vector(); });
+    } else {
+        cls.def("append_set", [](Signal& s, const py::object& t, const py::object& set) { s.append_set(exact_time(t), state_set_from_python(set)); });
+        cls.def("append_box", [](Signal& s, const py::object& t, const FloatDPExactBox& box) { s.append_box(exact_time(t), box); });
+    }
+    m.def("satisfies", [](const STLFormula& f, const Interface& s, const py::object& t) { return satisfies(f, s, exact_time(t)); });
+    m.def("robustness", [](const STLFormula& f, const Interface& s, const py::object& t) { return robustness(f, s, exact_time(t)); });
+    m.def("satisfaction_trace", [](const STLFormula& f, const Interface& s) { return satisfaction_trace(f, s); });
+    m.def("robustness_trace", [](const STLFormula& f, const Interface& s) { return robustness_trace(f, s); });
+}
+template<class P>
+void export_discrete_signal(py::module& m, const char* interface_name, const char* name) {
+    using Interface = DiscreteTimeSignalInterface<P>;
+    using Base = SampledSignalInterface<P>;
+    using Signal = FunctionalDiscreteTimeSignal<P>;
+    using Value = typename STLSignalTraits<P>::ValueType;
+    py::class_<Interface, Base>(m, interface_name)
+        .def("first_step", &Interface::first_step)
+        .def("step", &Interface::step)
+        .def("evaluate", [](const Interface& s, const py::object& k) { return s.evaluate(exact_step(k)); });
+    py::class_<Signal, Interface>(m, name)
+        .def(py::init([](const RealSpace& space, const py::object& first, SizeType n, py::function callback) {
+            return Signal(space, exact_step(first), n, [callback](const Integer& k) -> Value {
+                py::gil_scoped_acquire lock;
+                if constexpr (Same<P, ApproximateTag>) { return callback(k).cast<Value>(); }
+                else { return state_set_from_python(callback(k)); }
+            });
+        }));
+}
+void export_continuous_signals(py::module& m) {
+    using ApproximateInterface = ContinuousTimeSignalInterface<ApproximateTag>;
+    using ApproximateSignal = FunctionalContinuousTimeSignal<ApproximateTag>;
+    py::class_<ApproximateInterface>(m, "ApproximateContinuousTimeSignalInterface")
+        .def("space", &ApproximateInterface::space, py::return_value_policy::copy)
+        .def("domain", [](const ApproximateInterface& s) { return endpoints(s.domain()); })
+        .def("evaluate", [](const ApproximateInterface& s, const py::object& t) { return s.evaluate(exact_time(t)); });
+    py::class_<ApproximateSignal, ApproximateInterface>(m, "ApproximateContinuousTimeSignal")
+        .def(py::init([](const RealSpace& space, const py::object& domain, py::function callback) {
+            return ApproximateSignal(space, physical_interval(domain), [callback](const Rational& t) {
+                py::gil_scoped_acquire lock;
+                return callback(t).cast<FloatDPApproximationPoint>();
+            });
+        }));
+    using ValidatedInterface = ContinuousTimeSignalInterface<ValidatedTag>;
+    using ValidatedSignal = FunctionalContinuousTimeSignal<ValidatedTag>;
+    py::class_<ValidatedInterface>(m, "ValidatedContinuousTimeSignalInterface")
+        .def("space", &ValidatedInterface::space, py::return_value_policy::copy)
+        .def("domain", [](const ValidatedInterface& s) { return endpoints(s.domain()); })
+        .def("evaluate", [](const ValidatedInterface& s, const py::object& t) { return s.evaluate(exact_time(t)); })
+        .def("range", [](const ValidatedInterface& s, const py::object& time) { return s.range(physical_interval(time)); })
+        .def("evaluate_range", [](const ValidatedInterface& s, const EffectiveScalarMultivariateFunction& f, const py::object& t) {
+            if (py::isinstance<py::tuple>(t) || py::isinstance<py::list>(t)) {
+                return s.evaluate_range(f, physical_interval(t));
+            }
+            return s.evaluate_range(f, exact_time(t));
+        });
+    py::class_<ValidatedSignal, ValidatedInterface>(m, "ValidatedContinuousTimeSignal")
+        .def(py::init([](const RealSpace& space, const py::object& domain, py::function point, py::function range) {
+            return ValidatedSignal(space, physical_interval(domain),
+                [point](const Rational& t) {
+                    py::gil_scoped_acquire lock;
+                    return state_set_from_python(point(t));
+                },
+                [range](const RationalInterval& time) {
+                    py::gil_scoped_acquire lock;
+                    return state_set_from_python(range(endpoints(time)));
+                });
+        }));
 }
 } // namespace
 void stl_submodule(py::module& m) {
@@ -139,6 +252,11 @@ void stl_submodule(py::module& m) {
     m.def("eventually", finally); m.def("F", finally);
     m.def("until", until_op); m.def("U", until_op);
     m.def("release", release_op); m.def("R", release_op);
-    export_signal<FloatDPApproximation>(m, "STLSampledSignal");
-    export_signal<FloatDPBounds>(m, "ValidatedSTLSampledSignal");
+    export_signal_set(m);
+    export_signal<ApproximateTag>(m, "ApproximateSTLSampledSignal", "ApproximateSampledSignalInterface");
+    export_signal<ValidatedTag>(m, "ValidatedSTLSampledSignal", "ValidatedSampledSignalInterface");
+    m.attr("STLSampledSignal") = m.attr("ApproximateSTLSampledSignal");
+    export_discrete_signal<ApproximateTag>(m, "ApproximateDiscreteTimeSignalInterface", "ApproximateDiscreteTimeSignal");
+    export_discrete_signal<ValidatedTag>(m, "ValidatedDiscreteTimeSignalInterface", "ValidatedDiscreteTimeSignal");
+    export_continuous_signals(m);
 }

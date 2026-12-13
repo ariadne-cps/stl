@@ -22,55 +22,286 @@
  */
 
 /** @file stl/signal.hpp
- *  @brief Named sampled signals with exact timestamps.
+ *  @brief Signal interfaces for approximate and validated monitoring.
  */
 
 #ifndef ARIADNE_STL_SIGNAL_HPP
 #define ARIADNE_STL_SIGNAL_HPP
 
+#include <functional>
+#include <memory>
+#include <stdexcept>
+#include <utility>
 #include <vector>
 
-#include "algebra/vector.hpp"
-#include "numeric/numeric.hpp"
+#include "function/function.hpp"
+#include "geometry/box.hpp"
+#include "geometry/point.hpp"
+#include "geometry/set.hpp"
+#include "interval/interval.hpp"
 #include "symbolic/space.hpp"
 
 namespace Ariadne {
 
-/** @brief A finite sampled signal with a fixed coordinate space and no interpolation. */
-template<class X>
-class BasicSTLSampledSignal {
-    RealSpace _space;
-    std::vector<Rational> _times;
-    std::vector<Vector<X>> _values;
+/** @brief Value and scalar observation types for each computational paradigm. */
+template<class P> struct STLSignalTraits;
 
-  public:
-    /** @brief Construct an empty signal on the specified ordered space. */
-    explicit BasicSTLSampledSignal(const RealSpace& space) : _space(space) {}
-    /** @brief Append a finite sample with a strictly increasing exact timestamp. */
-    void append(const Rational& time, const Vector<X>& values);
-    /** @brief Return the ordered coordinate space. */
-    const RealSpace& space() const { return _space; }
-    /** @brief Return the number of coordinates. */
-    SizeType dimension() const { return _space.dimension(); }
-    /** @brief Return the number of samples. */
-    SizeType size() const { return _times.size(); }
-    /** @brief Test whether no samples are present. */
-    Bool empty() const { return _times.empty(); }
-    /** @brief Return the exact timestamp of a sample. */
-    const Rational& time(SizeType i) const { return _times.at(i); }
-    /** @brief Return the values of a sample. */
-    const Vector<X>& values(SizeType i) const { return _values.at(i); }
-    /** @brief Return the index of a timestamp; throws if it is not sampled. */
-    SizeType index(const Rational& time) const;
+/** @brief Approximate signals represent one numerical trajectory. */
+template<>
+struct STLSignalTraits<ApproximateTag> {
+    using ValueType = FloatDPApproximationPoint;
+    using ScalarType = FloatDPApproximation;
 };
 
-/** @brief Approximate sampled signal, with binary64 approximate values. */
-using STLSampledSignal = BasicSTLSampledSignal<FloatDPApproximation>;
-/** @brief Sampled signal enclosing all admissible values at each timestamp. */
-using ValidatedSTLSampledSignal = BasicSTLSampledSignal<FloatDPBounds>;
+/** @brief Validated signals enclose a nonempty family of trajectories. */
+template<>
+struct STLSignalTraits<ValidatedTag> {
+    using ValueType = ValidatedEuclideanCompactSet;
+    using ScalarType = FloatDPBounds;
+};
 
-extern template class BasicSTLSampledSignal<FloatDPApproximation>;
-extern template class BasicSTLSampledSignal<FloatDPBounds>;
+/** @brief Enclose a scalar observation on an abstract compact set using its bounding box. */
+FloatDPBounds stl_observation_range(const EffectiveScalarMultivariateFunction&, const ValidatedEuclideanCompactSet&);
+
+/** @brief Construct a compact set from an exact box without imposing boxes on other signals. */
+ValidatedEuclideanCompactSet stl_compact_set(const FloatDPExactBox&);
+
+/** @brief Read-only finite sampled signal with exact, strictly increasing timestamps.
+ *
+ * A finite signal describes only its sample times, not the intervening times.
+ * Validated values enclose all admissible trajectories at the queried instant.
+ */
+template<class P>
+class SampledSignalInterface {
+  public:
+    using Paradigm = P;
+    using ValueType = typename STLSignalTraits<P>::ValueType;
+    using ScalarType = typename STLSignalTraits<P>::ScalarType;
+
+    virtual ~SampledSignalInterface() = default;
+    /** @brief Ordered observed state variables. */
+    virtual const RealSpace& space() const = 0;
+    /** @brief Number of samples. */
+    virtual SizeType size() const = 0;
+    /** @brief Exact timestamp of a sample; must be strictly increasing. */
+    virtual Rational time(SizeType i) const = 0;
+    /** @brief Approximate point or validated compact set at a sample index. */
+    virtual ValueType value(SizeType i) const = 0;
+    /** @brief Evaluate a scalar observation; may be overridden to exploit set structure. */
+    virtual ScalarType evaluate_range(const EffectiveScalarMultivariateFunction& f, SizeType i) const;
+    /** @brief Find the exact sample index; reject times not in the sampled domain. */
+    SizeType index(const Rational& t) const;
+    /** @brief Evaluate at a sampled instant. */
+    ValueType evaluate(const Rational& t) const { return value(index(t)); }
+    /** @brief Dimension of the observed state. */
+    SizeType dimension() const { return space().dimension(); }
+    /** @brief Whether the signal has any samples. */
+    Bool empty() const { return size() == 0; }
+};
+
+/** @brief Discrete-time signal over consecutive integer steps, not physical-time samples.
+ *
+ * Implementations expose size() consecutive steps beginning at first_step().
+ * The same finite monitor can operate on these exact step times.
+ */
+template<class P>
+class DiscreteTimeSignalInterface : public SampledSignalInterface<P> {
+  public:
+    using ValueType = typename STLSignalTraits<P>::ValueType;
+    /** @brief First step of the finite domain (undefined if empty). */
+    virtual Integer first_step() const = 0;
+    /** @brief Evaluate a step in the finite domain. */
+    virtual ValueType evaluate(const Integer& k) const = 0;
+    /** @brief Convert a sample index to its exact integer step. */
+    Integer step(SizeType i) const;
+    /** @brief Exact rational representation of the integer step. */
+    Rational time(SizeType i) const final { return Rational(step(i)); }
+    /** @brief Access a value by sample index. */
+    ValueType value(SizeType i) const final { return evaluate(step(i)); }
+};
+
+/** @brief Continuous physical-time signal with paradigm-specific queries. */
+template<class P>
+class ContinuousTimeSignalInterface;
+
+/** @brief Approximate function of physical time; no enclosure claim. */
+template<>
+class ContinuousTimeSignalInterface<ApproximateTag> {
+  public:
+    using Paradigm = ApproximateTag;
+    using ValueType = STLSignalTraits<ApproximateTag>::ValueType;
+    virtual ~ContinuousTimeSignalInterface() = default;
+    /** @brief Ordered observed state variables. */
+    virtual const RealSpace& space() const = 0;
+    /** @brief Finite closed physical-time domain. */
+    virtual RationalInterval domain() const = 0;
+    /** @brief Evaluate a point at an exact physical time in the domain. */
+    virtual ValueType evaluate(const Rational& t) const = 0;
+};
+
+/** @brief Continuous-time enclosure oracle for a nonempty family of trajectories.
+ *
+ * range(I) must enclose every admissible state at every time in I, including
+ * both endpoints. Point and range queries must refer to the same family.
+ * Implementations may retain correlations internally but a set intersection
+ * alone never proves existence of a single witnessing trajectory.
+ */
+template<>
+class ContinuousTimeSignalInterface<ValidatedTag> {
+  public:
+    using Paradigm = ValidatedTag;
+    using ValueType = STLSignalTraits<ValidatedTag>::ValueType;
+    virtual ~ContinuousTimeSignalInterface() = default;
+    /** @brief Ordered observed state variables. */
+    virtual const RealSpace& space() const = 0;
+    /** @brief Finite closed physical-time domain. */
+    virtual RationalInterval domain() const = 0;
+    /** @brief Enclose states at a single time. */
+    virtual ValueType evaluate(const Rational& t) const = 0;
+    /** @brief Enclose the union of states over the entire interval. */
+    virtual ValueType range(const RationalInterval& time) const = 0;
+    /** @brief Enclose a scalar observation at a single time. */
+    virtual FloatDPBounds evaluate_range(const EffectiveScalarMultivariateFunction&, const Rational&) const;
+    /** @brief Enclose a scalar observation over a whole time interval. */
+    virtual FloatDPBounds evaluate_range(const EffectiveScalarMultivariateFunction&, const RationalInterval&) const;
+};
+
+/** @brief Finite integer-step signal backed by an observation callback. */
+template<class P>
+class FunctionalDiscreteTimeSignal final : public DiscreteTimeSignalInterface<P> {
+  public:
+    using ValueType = typename STLSignalTraits<P>::ValueType;
+    using Evaluator = std::function<ValueType(const Integer&)>;
+
+  private:
+    RealSpace _space;
+    Integer _first;
+    SizeType _size;
+    Evaluator _evaluate;
+
+  public:
+    /** @brief Construct a signal of n consecutive steps starting at first. */
+    FunctionalDiscreteTimeSignal(const RealSpace& space, const Integer& first, SizeType n, Evaluator evaluator)
+        : _space(space), _first(first), _size(n), _evaluate(std::move(evaluator)) {
+        if (!_evaluate) { throw std::invalid_argument("Missing STL step evaluator"); }
+    }
+    const RealSpace& space() const override { return _space; }
+    SizeType size() const override { return _size; }
+    Integer first_step() const override { return _first; }
+    ValueType evaluate(const Integer& k) const override {
+        if (k < _first || k >= _first + Integer(_size)) {
+            throw std::out_of_range("STL step outside the signal domain");
+        }
+        auto result = _evaluate(k);
+        if (result.dimension() != _space.dimension()) {
+            throw std::invalid_argument("STL signal dimension mismatch");
+        }
+        return result;
+    }
+};
+
+/** @brief Continuous physical-time signal backed by observation callbacks. */
+template<class P>
+class FunctionalContinuousTimeSignal;
+
+/** @brief Approximate trajectory backed by a point evaluator. */
+template<>
+class FunctionalContinuousTimeSignal<ApproximateTag> final : public ContinuousTimeSignalInterface<ApproximateTag> {
+  public:
+    using Evaluator = std::function<ValueType(const Rational&)>;
+
+  private:
+    RealSpace _space;
+    RationalInterval _domain;
+    Evaluator _evaluate;
+
+  public:
+    /** @brief Construct a point-valued trajectory on the supplied physical-time domain. */
+    FunctionalContinuousTimeSignal(const RealSpace&, const RationalInterval&, Evaluator);
+    const RealSpace& space() const override { return _space; }
+    RationalInterval domain() const override { return _domain; }
+    ValueType evaluate(const Rational&) const override;
+};
+
+/** @brief Validated trajectory family backed by point and interval enclosure evaluators. */
+template<>
+class FunctionalContinuousTimeSignal<ValidatedTag> final : public ContinuousTimeSignalInterface<ValidatedTag> {
+  public:
+    using Evaluator = std::function<ValueType(const Rational&)>;
+    using RangeEvaluator = std::function<ValueType(const RationalInterval&)>;
+
+  private:
+    RealSpace _space;
+    RationalInterval _domain;
+    Evaluator _evaluate;
+    RangeEvaluator _range;
+
+  public:
+    /** @brief Construct a family enclosure; both callbacks must enclose the same family. */
+    FunctionalContinuousTimeSignal(const RealSpace&, const RationalInterval&, Evaluator, RangeEvaluator);
+    const RealSpace& space() const override { return _space; }
+    RationalInterval domain() const override { return _domain; }
+    ValueType evaluate(const Rational&) const override;
+    ValueType range(const RationalInterval&) const override;
+};
+
+/** @brief Shared read-only handle for finite integer-step signals. */
+template<class P>
+using DiscreteTimeSignal = std::shared_ptr<const DiscreteTimeSignalInterface<P>>;
+
+/** @brief Shared read-only handle for continuous physical-time signals. */
+template<class P>
+using ContinuousTimeSignal = std::shared_ptr<const ContinuousTimeSignalInterface<P>>;
+
+/** @brief Concrete irregularly sampled signal, indexed by computational paradigm.
+ *
+ * The stored values are points for ApproximateTag and abstract compact sets
+ * for ValidatedTag. Numerical vector overloads are convenience adapters only.
+ */
+template<class P>
+class BasicSTLSampledSignal : public SampledSignalInterface<P> {
+    RealSpace _space;
+    std::vector<Rational> _times;
+    std::vector<typename STLSignalTraits<P>::ValueType> _values;
+
+    void append_value(const Rational&, const typename STLSignalTraits<P>::ValueType&);
+
+  public:
+    using ValueType = typename STLSignalTraits<P>::ValueType;
+    using ScalarType = typename STLSignalTraits<P>::ScalarType;
+    /** @brief Construct an empty finite signal on an ordered space. */
+    explicit BasicSTLSampledSignal(const RealSpace& space) : _space(space) {}
+    /** @brief Append an approximate point (ApproximateTag only). */
+    void append_point(const Rational&, const FloatDPApproximationPoint&) requires Same<P, ApproximateTag>;
+    /** @brief Append an arbitrary nonempty compact set (ValidatedTag only). */
+    void append_set(const Rational&, const ValidatedEuclideanCompactSet&) requires Same<P, ValidatedTag>;
+    /** @brief Append an exact box as a compact set (ValidatedTag only). */
+    void append_box(const Rational&, const FloatDPExactBox&) requires Same<P, ValidatedTag>;
+    /** @brief Append a numerical vector; converts to a point or a box. */
+    void append(const Rational&, const Vector<ScalarType>&);
+    /** @brief Ordered state variables. */
+    const RealSpace& space() const override { return _space; }
+    /** @brief Number of stored samples. */
+    SizeType size() const override { return _times.size(); }
+    /** @brief Exact timestamp at index i. */
+    Rational time(SizeType i) const override { return _times.at(i); }
+    /** @brief Stored point or compact set at index i. */
+    ValueType value(SizeType i) const override { return _values.at(i); }
+};
+
+/** @brief Approximate finite sampled signal. */
+using ApproximateSTLSampledSignal = BasicSTLSampledSignal<ApproximateTag>;
+/** @brief Validated finite sampled signal. */
+using ValidatedSTLSampledSignal = BasicSTLSampledSignal<ValidatedTag>;
+/** @brief Compatibility name for the approximate finite sampled signal. */
+using STLSampledSignal = ApproximateSTLSampledSignal;
+
+extern template class SampledSignalInterface<ApproximateTag>;
+extern template class SampledSignalInterface<ValidatedTag>;
+extern template class DiscreteTimeSignalInterface<ApproximateTag>;
+extern template class DiscreteTimeSignalInterface<ValidatedTag>;
+extern template class BasicSTLSampledSignal<ApproximateTag>;
+extern template class BasicSTLSampledSignal<ValidatedTag>;
 
 } // namespace Ariadne
 

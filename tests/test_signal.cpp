@@ -52,6 +52,25 @@ class Fixture : public Ariadne::Testing::ContextFixture {
         try { (void)s.index(Rational(1, 4)); } catch (const std::invalid_argument&) { rejected = true; }
         ARIADNE_TESTING_PROVE(rejected);
     }
+    void test_paradigms() {
+        RealVariable x("x");
+        RealSpace sp({x});
+        FunctionalDiscreteTimeSignal<ApproximateTag> s(sp, Integer(2), 3,
+            [](const Integer& k) { return FloatDPApproximationPoint(Vector<FloatDPApproximation>{FloatDPApproximation(k.get_si(), dp)}); });
+        auto p = predicate(RealExpression(x) >= 2);
+        ARIADNE_TESTING_PROVE(satisfies(G(p, {0, 2}), s, 2));
+        ARIADNE_TESTING_PROVE(s.step(2) == Integer(4));
+        FunctionalContinuousTimeSignal<ValidatedTag> c(sp, RationalInterval(0, 2),
+            [](const Rational&) { return stl_compact_set(FloatDPExactBox{FloatDPExactInterval(1, 2)}); },
+            [](const RationalInterval&) { return stl_compact_set(FloatDPExactBox{FloatDPExactInterval(0, 3)}); });
+        auto f = make_function(sp, RealExpression(x));
+        ARIADNE_TESTING_EXPECT_SAME(c.evaluate_range(f, Rational(1)), FloatDPBounds(1, 2, dp));
+        ARIADNE_TESTING_EXPECT_SAME(c.evaluate_range(f, RationalInterval(0, 2)), FloatDPBounds(0, 3, dp));
+        Bool rejected = false;
+        try { (void)c.evaluate_range(f, RationalInterval(0, 3)); }
+        catch (const std::invalid_argument&) { rejected = true; }
+        ARIADNE_TESTING_PROVE(rejected);
+    }
     void test_dimensions() {
         RealVariable x("x"), y("y");
         ValidatedSTLSampledSignal s(RealSpace({x, y}));
@@ -68,5 +87,6 @@ int main(int argc, char** argv) {
     ARIADNE_TESTING_SUITE("test_signal");
     ARIADNE_TESTING_ADD_TEST(Fixture, test_times);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_dimensions);
+    ARIADNE_TESTING_ADD_TEST(Fixture, test_paradigms);
     return ARIADNE_TESTING_RUN_TESTS_WITH_ARGS(argc, argv);
 }

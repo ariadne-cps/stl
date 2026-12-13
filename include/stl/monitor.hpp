@@ -36,22 +36,22 @@
 namespace Ariadne {
 
 /** @brief Evaluate Boolean satisfaction on approximate sample values (not a proof). */
-Bool satisfies(const STLFormula&, const STLSampledSignal&, const Rational&);
+Bool satisfies(const STLFormula&, const SampledSignalInterface<ApproximateTag>&, const Rational&);
 /** @brief Enclose Boolean satisfaction for all admissible sampled signals. */
-ValidatedKleenean satisfies(const STLFormula&, const ValidatedSTLSampledSignal&, const Rational&);
+ValidatedKleenean satisfies(const STLFormula&, const SampledSignalInterface<ValidatedTag>&, const Rational&);
 /** @brief Evaluate the approximate sampled STL robustness. */
-FloatDPApproximation robustness(const STLFormula&, const STLSampledSignal&, const Rational&);
+FloatDPApproximation robustness(const STLFormula&, const SampledSignalInterface<ApproximateTag>&, const Rational&);
 /** @brief Enclose the standard robustness of all admissible sampled signals. */
-FloatDPBounds robustness(const STLFormula&, const ValidatedSTLSampledSignal&, const Rational&);
+FloatDPBounds robustness(const STLFormula&, const SampledSignalInterface<ValidatedTag>&, const Rational&);
 
 /** @brief Evaluate satisfaction at all sample times with sufficient future horizon. */
-std::vector<Bool> satisfaction_trace(const STLFormula&, const STLSampledSignal&);
+std::vector<Bool> satisfaction_trace(const STLFormula&, const SampledSignalInterface<ApproximateTag>&);
 /** @brief Enclose satisfaction at all sample times with sufficient future horizon. */
-std::vector<ValidatedKleenean> satisfaction_trace(const STLFormula&, const ValidatedSTLSampledSignal&);
+std::vector<ValidatedKleenean> satisfaction_trace(const STLFormula&, const SampledSignalInterface<ValidatedTag>&);
 /** @brief Evaluate robustness at all sample times with sufficient future horizon. */
-std::vector<FloatDPApproximation> robustness_trace(const STLFormula&, const STLSampledSignal&);
+std::vector<FloatDPApproximation> robustness_trace(const STLFormula&, const SampledSignalInterface<ApproximateTag>&);
 /** @brief Enclose robustness at all sample times with sufficient future horizon. */
-std::vector<FloatDPBounds> robustness_trace(const STLFormula&, const ValidatedSTLSampledSignal&);
+std::vector<FloatDPBounds> robustness_trace(const STLFormula&, const SampledSignalInterface<ValidatedTag>&);
 
 } // namespace Ariadne
 
