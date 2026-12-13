@@ -128,8 +128,8 @@ class SampleMonitor {
             case STLFormulaKind::Eventually: return unary_temporal(f, i, false);
             case STLFormulaKind::Until: return until_or_release(f, i, false);
             case STLFormulaKind::Release: return until_or_release(f, i, true);
+            default: throw std::logic_error("Unknown STL formula node");
         }
-        throw std::logic_error("Unknown STL formula node");
     }
 
   public:

@@ -106,8 +106,8 @@ STLFormula nnf(const STLFormula& f, Bool negated) {
                                                  : U(nnf(f.child(0), false), nnf(f.child(1), false), f.interval());
         case STLFormulaKind::Release: return negated ? U(nnf(f.child(0), true), nnf(f.child(1), true), f.interval())
                                                    : R(nnf(f.child(0), false), nnf(f.child(1), false), f.interval());
+        default: throw std::logic_error("Unknown STL formula node");
     }
-    throw std::logic_error("Unknown STL formula node");
 }
 } // namespace
 Bool identical(const STLFormula& a, const STLFormula& b) {
@@ -133,7 +133,7 @@ std::ostream& operator<<(std::ostream& os, const STLFormula& f) {
         case STLFormulaKind::Eventually: return os << 'F' << f.interval() << '(' << f.child(0) << ')';
         case STLFormulaKind::Until: return os << '(' << f.child(0) << " U" << f.interval() << ' ' << f.child(1) << ')';
         case STLFormulaKind::Release: return os << '(' << f.child(0) << " R" << f.interval() << ' ' << f.child(1) << ')';
+        default: throw std::logic_error("Unknown STL formula node");
     }
-    throw std::logic_error("Unknown STL formula node");
 }
 } // namespace Ariadne

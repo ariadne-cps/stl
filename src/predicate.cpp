@@ -52,8 +52,8 @@ const char* comparison_text(STLComparison c) {
         case STLComparison::LessEqual: return "<=";
         case STLComparison::Greater: return ">";
         case STLComparison::GreaterEqual: return ">=";
+        default: throw std::invalid_argument("Unknown STL comparison");
     }
-    throw std::invalid_argument("Unknown STL comparison");
 }
 STLComparison complement_of(STLComparison c) {
     switch (c) {
@@ -61,8 +61,8 @@ STLComparison complement_of(STLComparison c) {
         case STLComparison::LessEqual: return STLComparison::Greater;
         case STLComparison::Greater: return STLComparison::LessEqual;
         case STLComparison::GreaterEqual: return STLComparison::Less;
+        default: throw std::invalid_argument("Unknown STL comparison");
     }
-    throw std::invalid_argument("Unknown STL comparison");
 }
 } // namespace
 
