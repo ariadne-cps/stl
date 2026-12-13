@@ -198,6 +198,89 @@ class Fixture : public Ariadne::Testing::ContextFixture {
         }
         ARIADNE_TESTING_PROVE(rejected);
     }
+    void test_sampled_evaluation() {
+        RealVariable x("x");
+        RealSpace sp({x});
+        STLSampledSignal approximate(sp);
+        ValidatedSTLSampledSignal validated(sp);
+        ARIADNE_TESTING_PROVE(approximate.empty());
+        ARIADNE_TESTING_PROVE(validated.empty());
+        approximate.append(0, {FloatDPApproximation(1, dp)});
+        approximate.append(Rational(1, 3), {FloatDPApproximation(3, dp)});
+        validated.append(0, {FloatDPBounds(1, dp)});
+        validated.append(Rational(1, 3), {FloatDPBounds(2, 4, dp)});
+        ARIADNE_TESTING_PROVE(!approximate.empty());
+        ARIADNE_TESTING_PROVE(!validated.empty());
+        const auto point = approximate.evaluate(Rational(1, 3));
+        ARIADNE_TESTING_PROVE(point.dimension() == 1);
+        ARIADNE_TESTING_PROVE(point[0].raw() == 3);
+        const auto set = validated.evaluate(Rational(1, 3));
+        const auto f = make_function(sp, RealExpression(x));
+        ARIADNE_TESTING_EXPECT_SAME(stl_observation_range(f, set), FloatDPBounds(2, 4, dp));
+    }
+    template<class P>
+    void check_discrete_contract(const RealSpace& sp, const typename FunctionalDiscreteTimeSignal<P>::Evaluator& evaluator,
+                                 const typename FunctionalDiscreteTimeSignal<P>::Evaluator& wrong_dimension) {
+        using Signal = FunctionalDiscreteTimeSignal<P>;
+        Bool rejected = false;
+        try {
+            (void)Signal(sp, Integer(2), 3, typename Signal::Evaluator{});
+        } catch (const std::invalid_argument&) {
+            rejected = true;
+        }
+        ARIADNE_TESTING_PROVE(rejected);
+        SizeType calls = 0;
+        const Signal signal(sp, Integer(2), 3, [&evaluator, &calls](const Integer& k) {
+            ++calls;
+            return evaluator(k);
+        });
+        for (const int k : {1, 5}) {
+            rejected = false;
+            try {
+                (void)signal.evaluate(Integer(k));
+            } catch (const std::out_of_range&) {
+                rejected = true;
+            }
+            ARIADNE_TESTING_PROVE(rejected);
+        }
+        ARIADNE_TESTING_PROVE(calls == 0);
+        const auto first = signal.evaluate(Integer(2));
+        const auto last = signal.evaluate(Integer(4));
+        ARIADNE_TESTING_PROVE(first.dimension() == sp.dimension());
+        ARIADNE_TESTING_PROVE(last.dimension() == sp.dimension());
+        ARIADNE_TESTING_PROVE(calls == 2);
+        const Signal malformed(sp, Integer(2), 3, wrong_dimension);
+        rejected = false;
+        try {
+            (void)malformed.evaluate(Integer(2));
+        } catch (const std::invalid_argument&) {
+            rejected = true;
+        }
+        ARIADNE_TESTING_PROVE(rejected);
+    }
+    void test_discrete_contracts() {
+        RealVariable x("x");
+        RealSpace sp({x});
+        check_discrete_contract<ApproximateTag>(
+            sp,
+            [](const Integer& k) {
+                return FloatDPApproximationPoint(Vector<FloatDPApproximation>{FloatDPApproximation(k.get_si(), dp)});
+            },
+            [](const Integer&) {
+                return FloatDPApproximationPoint(Vector<FloatDPApproximation>{FloatDPApproximation(1, dp), FloatDPApproximation(2, dp)});
+            });
+        check_discrete_contract<ValidatedTag>(
+            sp,
+            [](const Integer& k) {
+                const FloatDP v(k, dp);
+                return stl_compact_set(FloatDPExactBox{FloatDPExactInterval(v, v)});
+            },
+            [](const Integer&) {
+                const FloatDP v(1, dp);
+                return stl_compact_set(FloatDPExactBox{FloatDPExactInterval(v, v), FloatDPExactInterval(v, v)});
+            });
+    }
+
 };
 int main(int argc, char** argv) {
     ARIADNE_TESTING_SUITE("test_signal");
@@ -207,5 +290,7 @@ int main(int argc, char** argv) {
     ARIADNE_TESTING_ADD_TEST(Fixture, test_paradigms);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_validated_sample_windows);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_approximate_observation_contract);
+    ARIADNE_TESTING_ADD_TEST(Fixture, test_sampled_evaluation);
+    ARIADNE_TESTING_ADD_TEST(Fixture, test_discrete_contracts);
     return ARIADNE_TESTING_RUN_TESTS_WITH_ARGS(argc, argv);
 }
