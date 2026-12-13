@@ -287,9 +287,13 @@ using ContinuousTimeSignal = std::shared_ptr<const ContinuousTimeSignalInterface
  */
 template<class P>
 class BasicSTLSampledSignal : public SampledSignalInterface<P> {
+    struct Sample {
+        Rational time;
+        typename STLSignalTraits<P>::ValueType value;
+    };
+
     RealSpace _space;
-    std::vector<Rational> _times;
-    std::vector<typename STLSignalTraits<P>::ValueType> _values;
+    std::vector<Sample> _samples;
 
     void append_value(const Rational&, const typename STLSignalTraits<P>::ValueType&);
 

@@ -366,8 +366,8 @@ void BasicSTLSampledSignal<P>::append_value(const Rational& t, const ValueType& 
         throw std::invalid_argument("STL timestamps must be finite");
     }
     // Rational comparisons return Boolean, whose logical operators are not short-circuiting.
-    if (!_times.empty()) {
-        if (t <= _times.back()) {
+    if (!_samples.empty()) {
+        if (t <= _samples.back().time) {
             throw std::invalid_argument("STL timestamps must be strictly increasing");
         }
     }
@@ -383,13 +383,7 @@ void BasicSTLSampledSignal<P>::append_value(const Rational& t, const ValueType& 
         }
         check_box(box);
     }
-    _values.push_back(value);
-    try {
-        _times.push_back(t);
-    } catch (...) {
-        _values.pop_back();
-        throw;
-    }
+    _samples.emplace_back(t, value);
 }
 
 template<class P>
@@ -431,14 +425,14 @@ template<class P>
 const RealSpace& BasicSTLSampledSignal<P>::space() const { return _space; }
 
 template<class P>
-SizeType BasicSTLSampledSignal<P>::size() const { return _times.size(); }
+SizeType BasicSTLSampledSignal<P>::size() const { return _samples.size(); }
 
 template<class P>
-Rational BasicSTLSampledSignal<P>::time(SizeType i) const { return _times.at(i); }
+Rational BasicSTLSampledSignal<P>::time(SizeType i) const { return _samples.at(i).time; }
 
 template<class P>
 typename BasicSTLSampledSignal<P>::ValueType BasicSTLSampledSignal<P>::value(SizeType i) const {
-    return _values.at(i);
+    return _samples.at(i).value;
 }
 
 template class SampledSignalInterface<ApproximateTag>;
