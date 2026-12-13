@@ -38,8 +38,13 @@ template<class X> std::string printed(const X& x) {
     stream << x;
     return stream.str();
 }
+Integer python_integer(const py::handle& obj) {
+    if (py::isinstance<py::bool_>(obj)) { throw py::type_error("STL time must not be a boolean"); }
+    return Integer(py::str(obj).cast<std::string>());
+}
 Rational exact_time(const py::handle& obj) {
-    if (py::isinstance<py::int_>(obj)) { return Rational(py::cast<std::int64_t>(obj)); }
+    if (py::isinstance<py::int_>(obj)) { return Rational(python_integer(obj)); }
+    if (py::isinstance<Integer>(obj)) { return Rational(py::cast<Integer>(obj)); }
     return py::cast<Rational>(obj);
 }
 STLTimeInterval interval_from_python(const py::object& obj) {
@@ -75,7 +80,7 @@ ValidatedEuclideanCompactSet state_set_from_python(const py::handle& obj) {
     throw py::type_error("Expected a validated compact set or exact box");
 }
 Integer exact_step(const py::handle& obj) {
-    if (py::isinstance<py::int_>(obj)) { return Integer(py::cast<std::int64_t>(obj)); }
+    if (py::isinstance<py::int_>(obj)) { return python_integer(obj); }
     return py::cast<Integer>(obj);
 }
 RationalInterval physical_interval(const py::handle& obj) {
@@ -103,7 +108,8 @@ void export_signal(py::module& m, const char* name, const char* interface_name) 
     using Interface = SampledSignalInterface<P>;
     using Signal = BasicSTLSampledSignal<P>;
     using Scalar = typename STLSignalTraits<P>::ScalarType;
-    py::class_<Interface>(m, interface_name)
+    auto interface = py::class_<Interface>(m, interface_name);
+    interface
         .def("space", &Interface::space, py::return_value_policy::copy)
         .def("dimension", &Interface::dimension)
         .def("size", &Interface::size)
@@ -112,8 +118,18 @@ void export_signal(py::module& m, const char* name, const char* interface_name) 
         .def("time", &Interface::time)
         .def("value", &Interface::value)
         .def("evaluate", [](const Interface& s, const py::object& t) { return s.evaluate(exact_time(t)); })
-        .def("evaluate_range", &Interface::evaluate_range)
+        .def("evaluate_range", [](const Interface& s, const EffectiveScalarMultivariateFunction& f, SizeType i) {
+            return s.evaluate_range(f, i);
+        }, py::arg("function"), py::arg("index"))
         .def("index", [](const Interface& s, const py::object& t) { return s.index(exact_time(t)); });
+    if constexpr (Same<P, ValidatedTag>) {
+        interface.def("range", [](const Interface& s, const py::object& time) {
+            return s.range(physical_interval(time));
+        }, py::arg("time"));
+        interface.def("evaluate_range", [](const Interface& s, const EffectiveScalarMultivariateFunction& f, const py::object& time) {
+            return s.evaluate_range(f, physical_interval(time));
+        }, py::arg("function"), py::arg("time"));
+    }
     auto cls = py::class_<Signal, Interface>(m, name);
     cls.def(py::init<const RealSpace&>())
         .def("append", [](Signal& s, const py::object& t, const Vector<Scalar>& values) { s.append(exact_time(t), values); });
@@ -124,10 +140,14 @@ void export_signal(py::module& m, const char* name, const char* interface_name) 
         cls.def("append_set", [](Signal& s, const py::object& t, const py::object& set) { s.append_set(exact_time(t), state_set_from_python(set)); });
         cls.def("append_box", [](Signal& s, const py::object& t, const FloatDPExactBox& box) { s.append_box(exact_time(t), box); });
     }
-    m.def("satisfies", [](const STLFormula& f, const Interface& s, const py::object& t) { return satisfies(f, s, exact_time(t)); });
-    m.def("robustness", [](const STLFormula& f, const Interface& s, const py::object& t) { return robustness(f, s, exact_time(t)); });
-    m.def("satisfaction_trace", [](const STLFormula& f, const Interface& s) { return satisfaction_trace(f, s); });
-    m.def("robustness_trace", [](const STLFormula& f, const Interface& s) { return robustness_trace(f, s); });
+    m.def("satisfies", [](const STLFormula& f, const Interface& s, const py::object& t) { return satisfies(f, s, exact_time(t)); },
+          py::arg("formula"), py::arg("signal"), py::arg("time"));
+    m.def("robustness", [](const STLFormula& f, const Interface& s, const py::object& t) { return robustness(f, s, exact_time(t)); },
+          py::arg("formula"), py::arg("signal"), py::arg("time"));
+    m.def("satisfaction_trace", [](const STLFormula& f, const Interface& s) { return satisfaction_trace(f, s); },
+          py::arg("formula"), py::arg("signal"));
+    m.def("robustness_trace", [](const STLFormula& f, const Interface& s) { return robustness_trace(f, s); },
+          py::arg("formula"), py::arg("signal"));
 }
 template<class P>
 void export_discrete_signal(py::module& m, const char* interface_name, const char* name) {
@@ -154,7 +174,10 @@ void export_continuous_signals(py::module& m) {
     py::class_<ApproximateInterface>(m, "ApproximateContinuousTimeSignalInterface")
         .def("space", &ApproximateInterface::space, py::return_value_policy::copy)
         .def("domain", [](const ApproximateInterface& s) { return endpoints(s.domain()); })
-        .def("evaluate", [](const ApproximateInterface& s, const py::object& t) { return s.evaluate(exact_time(t)); });
+        .def("evaluate", [](const ApproximateInterface& s, const py::object& t) { return s.evaluate(exact_time(t)); })
+        .def("evaluate_range", [](const ApproximateInterface& s, const EffectiveScalarMultivariateFunction& f, const py::object& t) {
+            return s.evaluate_range(f, exact_time(t));
+        }, py::arg("function"), py::arg("time"));
     py::class_<ApproximateSignal, ApproximateInterface>(m, "ApproximateContinuousTimeSignal")
         .def(py::init([](const RealSpace& space, const py::object& domain, py::function callback) {
             return ApproximateSignal(space, physical_interval(domain), [callback](const Rational& t) {

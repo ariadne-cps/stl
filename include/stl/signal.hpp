@@ -89,6 +89,20 @@ class SampledSignalInterface {
     virtual ValueType value(SizeType i) const = 0;
     /** @brief Evaluate a scalar observation; may be overridden to exploit set structure. */
     virtual ScalarType evaluate_range(const EffectiveScalarMultivariateFunction& f, SizeType i) const;
+    /** @brief Enclose states at all sample times in a nonempty closed time window.
+     *
+     * The window must lie within the sampled domain and contain at least one
+     * sample. A singleton observation retains its compact-set representation;
+     * multiple observations use a generic bounding-box hull. No claim is made
+     * about states between samples.
+     */
+    ValueType range(const RationalInterval& time) const requires Same<P, ValidatedTag>;
+    /** @brief Enclose a scalar observation at all samples in a closed time window.
+     *
+     * Evaluates the virtual per-sample observation oracle, then takes its hull.
+     */
+    ScalarType evaluate_range(const EffectiveScalarMultivariateFunction& f, const RationalInterval& time) const
+        requires Same<P, ValidatedTag>;
     /** @brief Find the exact sample index; reject times not in the sampled domain. */
     SizeType index(const Rational& t) const;
     /** @brief Evaluate at a sampled instant. */
@@ -137,6 +151,8 @@ class ContinuousTimeSignalInterface<ApproximateTag> {
     virtual RationalInterval domain() const = 0;
     /** @brief Evaluate a point at an exact physical time in the domain. */
     virtual ValueType evaluate(const Rational& t) const = 0;
+    /** @brief Evaluate a scalar observation at an exact physical time. */
+    virtual FloatDPApproximation evaluate_range(const EffectiveScalarMultivariateFunction&, const Rational&) const;
 };
 
 /** @brief Continuous-time enclosure oracle for a nonempty family of trajectories.
@@ -195,6 +211,11 @@ class FunctionalDiscreteTimeSignal final : public DiscreteTimeSignalInterface<P>
         auto result = _evaluate(k);
         if (result.dimension() != _space.dimension()) {
             throw std::invalid_argument("STL signal dimension mismatch");
+        }
+        if constexpr (Same<P, ApproximateTag>) {
+            for (SizeType i = 0; i < result.dimension(); ++i) {
+                if (!is_finite(result[i].raw())) { throw std::invalid_argument("STL point must be finite"); }
+            }
         }
         return result;
     }

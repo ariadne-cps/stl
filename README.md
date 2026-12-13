@@ -14,7 +14,7 @@ Ariadne STL is the standalone C++20 Signal Temporal Logic module of [Ariadne](ht
 
 - Exact rational bounded closed time intervals, immutable shared formula trees, and symbolic and functional atomic predicates with strict or non-strict inequalities.
 - Boolean connectives and G/always, F/eventually, U/until, R/release; structural identity, temporal horizon, negation normal form and named variables.
-- Approximate and validated signal interfaces for integer-step, irregularly sampled and continuous physical time, using points and abstract compact sets respectively.
+- Approximate and validated signal interfaces for integer-step, irregularly sampled and continuous physical time, using points and abstract compact sets respectively, with validated state and scalar ranges over observed time windows.
 - Qualitative satisfaction and quantitative robustness monitoring of sampled and continuous-time signals, with validated enclosures, sampled traces and uniform continuous-time query intervals.
 - Independent standard and smooth quantitative semantics, evaluated in approximate or validated arithmetic; separate conservative enclosures including smoothing bias.
 - Reverse-mode state sensitivities of conventional smooth robustness, with approximate gradients and validated gradient enclosures.

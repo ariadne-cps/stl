@@ -75,6 +75,40 @@ void check_time(const RationalInterval& domain, const Rational& t) {
         throw std::invalid_argument("STL time outside the signal domain");
     }
 }
+
+// Select a half-open index range for a closed physical-time/step-time
+// window. No interpolation or assumption about intervening states is used.
+template<class P>
+std::pair<SizeType, SizeType> sample_window(const SampledSignalInterface<P>& signal, const RationalInterval& time) {
+    check_domain(time);
+    const SizeType size = signal.size();
+    if (size == 0) { throw std::invalid_argument("STL range requires a nonempty signal"); }
+    if (time.lower_bound() < signal.time(0) || time.upper_bound() > signal.time(size - 1)) {
+        throw std::invalid_argument("STL range outside the sampled domain");
+    }
+    const auto boundary = [&](const Rational& t, bool after_equal) {
+        SizeType lower = 0, upper = size;
+        while (lower < upper) {
+            const SizeType middle = lower + (upper - lower) / 2;
+            const Rational sample = signal.time(middle);
+            if (sample < t || (after_equal && sample == t)) { lower = middle + 1; }
+            else { upper = middle; }
+        }
+        return lower;
+    };
+    const SizeType first = boundary(time.lower_bound(), false);
+    const SizeType last = boundary(time.upper_bound(), true);
+    if (first == last) { throw std::invalid_argument("STL range contains no sample"); }
+    return {first, last};
+}
+
+void check_point(const FloatDPApproximationPoint& point, SizeType dimension) {
+    if (point.dimension() != dimension) { throw std::invalid_argument("STL signal dimension mismatch"); }
+    for (SizeType i = 0; i < point.dimension(); ++i) {
+        if (!is_finite(point[i].raw())) { throw std::invalid_argument("STL point must be finite"); }
+    }
+}
+
 } // namespace
 
 ValidatedEuclideanCompactSet stl_compact_set(const FloatDPExactBox& box) {
@@ -97,17 +131,73 @@ FloatDPBounds stl_observation_range(const EffectiveScalarMultivariateFunction& f
 template<class P>
 typename STLSignalTraits<P>::ScalarType
 SampledSignalInterface<P>::evaluate_range(const EffectiveScalarMultivariateFunction& f, SizeType i) const {
+    if (i >= size()) { throw std::out_of_range("STL sample index outside signal domain"); }
     if constexpr (Same<P, ApproximateTag>) {
         const auto point = value(i);
-        if (point.dimension() != dimension() || f.argument_size() != dimension()) {
-            throw std::invalid_argument("STL observation dimension mismatch");
-        }
+        check_point(point, dimension());
+        if (f.argument_size() != dimension()) { throw std::invalid_argument("STL observation dimension mismatch"); }
         return f(point.vector());
     } else {
         const auto set = value(i);
         if (set.dimension() != dimension()) { throw std::invalid_argument("STL signal dimension mismatch"); }
         return stl_observation_range(f, set);
     }
+}
+
+template<class P>
+typename STLSignalTraits<P>::ValueType
+SampledSignalInterface<P>::range(const RationalInterval& time) const requires Same<P, ValidatedTag> {
+    const auto [first, last] = sample_window(*this, time);
+    const auto initial = value(first);
+    if (initial.dimension() != dimension()) { throw std::invalid_argument("STL signal dimension mismatch"); }
+    const auto initial_box = initial.bounding_box();
+    if (initial_box.dimension() != dimension()) { throw std::invalid_argument("STL bounding box dimension mismatch"); }
+    check_box(initial_box);
+    if (last - first == 1) { return initial; }
+    std::vector<FloatDP> lower, upper;
+    for (SizeType j = 0; j < dimension(); ++j) {
+        lower.push_back(initial_box[j].lower_bound().raw());
+        upper.push_back(initial_box[j].upper_bound().raw());
+    }
+    for (SizeType i = first + 1; i < last; ++i) {
+        const auto set = value(i);
+        if (set.dimension() != dimension()) { throw std::invalid_argument("STL signal dimension mismatch"); }
+        const auto box = set.bounding_box();
+        if (box.dimension() != dimension()) { throw std::invalid_argument("STL bounding box dimension mismatch"); }
+        check_box(box);
+        for (SizeType j = 0; j < dimension(); ++j) {
+            lower[j] = min(lower[j], box[j].lower_bound().raw());
+            upper[j] = max(upper[j], box[j].upper_bound().raw());
+        }
+    }
+    FloatDPExactBox hull(dimension());
+    for (SizeType j = 0; j < dimension(); ++j) {
+        hull[j] = FloatDPExactInterval(lower[j], upper[j]);
+    }
+    return stl_compact_set(hull);
+}
+
+template<class P>
+typename STLSignalTraits<P>::ScalarType
+SampledSignalInterface<P>::evaluate_range(const EffectiveScalarMultivariateFunction& f, const RationalInterval& time) const
+    requires Same<P, ValidatedTag> {
+    const auto [first, last] = sample_window(*this, time);
+    const auto checked = [&](SizeType i) {
+        const auto result = evaluate_range(f, i);
+        if (is_nan(result.lower_raw()) || is_nan(result.upper_raw()) || result.lower_raw() > result.upper_raw()) {
+            throw std::domain_error("Undefined STL observation enclosure");
+        }
+        return result;
+    };
+    const auto initial = checked(first);
+    FloatDP lower = initial.lower_raw();
+    FloatDP upper = initial.upper_raw();
+    for (SizeType i = first + 1; i < last; ++i) {
+        const auto result = checked(i);
+        lower = min(lower, result.lower_raw());
+        upper = max(upper, result.upper_raw());
+    }
+    return FloatDPBounds(lower, upper);
 }
 
 template<class P>
@@ -128,6 +218,15 @@ template<class P>
 Integer DiscreteTimeSignalInterface<P>::step(SizeType i) const {
     if (i >= this->size()) { throw std::out_of_range("STL discrete signal step index"); }
     return first_step() + Integer(i);
+}
+
+FloatDPApproximation ContinuousTimeSignalInterface<ApproximateTag>::evaluate_range(
+        const EffectiveScalarMultivariateFunction& f, const Rational& t) const {
+    check_time(domain(), t);
+    const auto point = evaluate(t);
+    check_point(point, space().dimension());
+    if (f.argument_size() != point.dimension()) { throw std::invalid_argument("STL observation dimension mismatch"); }
+    return f(point.vector());
 }
 
 FloatDPBounds ContinuousTimeSignalInterface<ValidatedTag>::evaluate_range(
@@ -157,10 +256,7 @@ FunctionalContinuousTimeSignal<ApproximateTag>::FunctionalContinuousTimeSignal(
 FloatDPApproximationPoint FunctionalContinuousTimeSignal<ApproximateTag>::evaluate(const Rational& t) const {
     check_time(_domain, t);
     auto point = _evaluate(t);
-    if (point.dimension() != _space.dimension()) { throw std::invalid_argument("STL signal dimension mismatch"); }
-    for (SizeType i = 0; i < point.dimension(); ++i) {
-        if (!is_finite(point[i].raw())) { throw std::invalid_argument("STL point must be finite"); }
-    }
+    check_point(point, _space.dimension());
     return point;
 }
 FunctionalContinuousTimeSignal<ValidatedTag>::FunctionalContinuousTimeSignal(
@@ -197,9 +293,7 @@ void BasicSTLSampledSignal<P>::append_value(const Rational& t, const ValueType& 
     }
     if (value.dimension() != this->dimension()) { throw std::invalid_argument("STL sample dimension mismatch"); }
     if constexpr (Same<P, ApproximateTag>) {
-        for (SizeType i = 0; i < value.dimension(); ++i) {
-            if (!is_finite(value[i].raw())) { throw std::invalid_argument("STL point must be finite"); }
-        }
+        check_point(value, this->dimension());
     } else {
         const auto box = value.bounding_box();
         if (box.dimension() != value.dimension()) { throw std::invalid_argument("STL bounding box dimension mismatch"); }

@@ -225,3 +225,52 @@ def test_validated_continuous_gradient():
             assert delay == Rational(k, 2)
             assert value[0].lower().raw().get_d() == pytest.approx(1 / 3)
             assert value[0].upper().raw().get_d() == pytest.approx(1 / 3)
+
+
+def test_exact_large_times_and_keyword_monitoring():
+    x = RealVariable("x")
+    space = RealSpace([x])
+    start = 2 ** 80
+    signal = STLSampledSignal(space)
+    signal.append(start, FloatDPApproximationVector([1], dp))
+    signal.append(start + 1, FloatDPApproximationVector([2], dp))
+    p = predicate(RealExpression(x) >= Real(0))
+    assert signal.index(start + 1) == 1
+    assert robustness(formula=F(p, (0, 1)), signal=signal, time=start).raw().get_d() == 2
+    assert len(robustness_trace(formula=p, signal=signal)) == 2
+    steps = ApproximateDiscreteTimeSignal(space, -start, 2,
+        lambda k: FloatDPApproximationPoint([FloatDPApproximation(1, dp)]))
+    assert steps.first_step() == Integer(str(-start))
+    assert satisfies(formula=G(p, (0, 1)), signal=steps, time=-start)
+    assert STLTimeInterval(0, start).contains(start)
+    with pytest.raises(TypeError):
+        signal.index(True)
+
+
+def test_validated_finite_ranges():
+    x = RealVariable("x")
+    space = RealSpace([x])
+    signal = ValidatedSTLSampledSignal(space)
+    for t, lo, hi in [(0, -2, -1), (2, 1, 2)]:
+        signal.append_box(t, FloatDPExactBox([FloatDPExactInterval(FloatDP(lo, dp), FloatDP(hi, dp))]))
+    f = predicate(sqr(RealExpression(x)) >= Real(0)).atomic_predicate().margin(space)
+    r = signal.evaluate_range(f, (0, 2))
+    assert r.lower().raw().get_d() == 1
+    assert r.upper().raw().get_d() == 4
+    assert signal.range((0, 2)).dimension() == 1
+    with pytest.raises(ValueError):
+        signal.range((1, 1))
+    with pytest.raises(ValueError):
+        signal.range((0, 3))
+
+    def state_box():
+        return FloatDPExactBox([FloatDPExactInterval(FloatDP(1, dp), FloatDP(2, dp))])
+
+    steps = ValidatedDiscreteTimeSignal(space, 2, 3, lambda k: state_box())
+    r = steps.evaluate_range(f, (2, 4))
+    assert r.lower().raw().get_d() == 1
+    assert r.upper().raw().get_d() == 4
+    assert steps.range((2, 4)).dimension() == 1
+    approximate = ApproximateContinuousTimeSignal(space, (0, 2),
+        lambda t: FloatDPApproximationPoint([FloatDPApproximation(2, dp)]))
+    assert approximate.evaluate_range(f, 1).raw().get_d() == 4

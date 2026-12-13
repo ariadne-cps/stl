@@ -105,6 +105,61 @@ class Fixture : public Ariadne::Testing::ContextFixture {
         s.append(0, {FloatDPBounds(1, 2, dp), FloatDPBounds(3, 4, dp)});
         ARIADNE_TESTING_PROVE(s.dimension() == 2);
     }
+    void test_validated_sample_windows() {
+        RealVariable x("x");
+        RealSpace sp({x});
+        ValidatedSTLSampledSignal signal(sp);
+        signal.append(0, {FloatDPBounds(-2, -1, dp)});
+        signal.append(2, {FloatDPBounds(1, 2, dp)});
+        const auto time = RationalInterval(Rational(0), Rational(2));
+        const auto linear = make_function(sp, RealExpression(x));
+        const auto quadratic = make_function(sp, sqr(RealExpression(x)));
+        ARIADNE_TESTING_EXPECT_SAME(stl_observation_range(linear, signal.range(time)), FloatDPBounds(-2, 2, dp));
+        // Evaluating on individual samples preserves the gap around zero,
+        // unlike evaluating the quadratic over the state hull.
+        ARIADNE_TESTING_EXPECT_SAME(signal.evaluate_range(quadratic, time), FloatDPBounds(1, 4, dp));
+        const auto singleton = RationalInterval(Rational(1), Rational(2));
+        ARIADNE_TESTING_EXPECT_SAME(signal.evaluate_range(linear, singleton), FloatDPBounds(1, 2, dp));
+        ARIADNE_TESTING_EXPECT_SAME(stl_observation_range(linear, signal.range(singleton)), FloatDPBounds(1, 2, dp));
+        Bool rejected = false;
+        try { (void)signal.range(RationalInterval(Rational(1), Rational(1))); }
+        catch (const std::invalid_argument&) { rejected = true; }
+        ARIADNE_TESTING_PROVE(rejected);
+        rejected = false;
+        try { (void)signal.evaluate_range(linear, RationalInterval(Rational(0), Rational(3))); }
+        catch (const std::invalid_argument&) { rejected = true; }
+        ARIADNE_TESTING_PROVE(rejected);
+        const ValidatedSTLSampledSignal empty(sp);
+        rejected = false;
+        try { (void)empty.range(time); } catch (const std::invalid_argument&) { rejected = true; }
+        ARIADNE_TESTING_PROVE(rejected);
+        const FunctionalDiscreteTimeSignal<ValidatedTag> steps(sp, Integer(2), 3,
+            [](const Integer& k) {
+                const FloatDP value(k, dp);
+                return stl_compact_set(FloatDPExactBox{FloatDPExactInterval(value, value)});
+            });
+        const RationalInterval step_window(Rational(2), Rational(4));
+        ARIADNE_TESTING_EXPECT_SAME(steps.evaluate_range(linear, step_window), FloatDPBounds(2, 4, dp));
+        ARIADNE_TESTING_EXPECT_SAME(stl_observation_range(linear, steps.range(step_window)), FloatDPBounds(2, 4, dp));
+    }
+    void test_approximate_observation_contract() {
+        RealVariable x("x");
+        RealSpace sp({x});
+        const FunctionalContinuousTimeSignal<ApproximateTag> signal(sp, RationalInterval(Rational(0), Rational(2)),
+            [](const Rational& t) {
+                return FloatDPApproximationPoint(Vector<FloatDPApproximation>{FloatDPApproximation(t, dp)});
+            });
+        const auto f = make_function(sp, sqr(RealExpression(x)));
+        ARIADNE_TESTING_PROVE(signal.evaluate_range(f, Rational(2)).raw() == 4);
+        const FunctionalDiscreteTimeSignal<ApproximateTag> nonfinite(sp, Integer(0), 1,
+            [](const Integer&) {
+                return FloatDPApproximationPoint(Vector<FloatDPApproximation>{FloatDPApproximation(FloatDP::inf(dp))});
+            });
+        Bool rejected = false;
+        try { (void)nonfinite.evaluate(Integer(0)); } catch (const std::invalid_argument&) { rejected = true; }
+        ARIADNE_TESTING_PROVE(rejected);
+    }
+
 };
 int main(int argc, char** argv) {
     ARIADNE_TESTING_SUITE("test_signal");
@@ -112,5 +167,7 @@ int main(int argc, char** argv) {
     ARIADNE_TESTING_ADD_TEST(Fixture, test_index_boundaries);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_dimensions);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_paradigms);
+    ARIADNE_TESTING_ADD_TEST(Fixture, test_validated_sample_windows);
+    ARIADNE_TESTING_ADD_TEST(Fixture, test_approximate_observation_contract);
     return ARIADNE_TESTING_RUN_TESTS_WITH_ARGS(argc, argv);
 }

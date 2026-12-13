@@ -414,11 +414,7 @@ class TimeDomain {
         if constexpr (!Continuous) {
             return _signal.evaluate_range(f, _signal.index(t.lower));
         } else if constexpr (Same<P, ApproximateTag>) {
-            const auto point = _signal.evaluate(t.lower);
-            if (point.dimension() != space().dimension() || f.argument_size() != point.dimension()) {
-                throw std::invalid_argument("STL signal dimension mismatch");
-            }
-            return f(point.vector());
+            return _signal.evaluate_range(f, t.lower);
         } else {
             if (t.lower == t.upper) { return _signal.evaluate_range(f, t.lower); }
             return _signal.evaluate_range(f, RationalInterval(t.lower, t.upper));
