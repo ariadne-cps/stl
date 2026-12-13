@@ -17,6 +17,9 @@ print("Sampled robustness:", robustness(specification, signal, 0))
 smooth_semantics = STLSmoothSemantics(10)
 print("Sampled smooth robustness:", robustness(specification, signal, 0, smooth_semantics))
 
+for delay, gradient in robustness_gradient(specification, signal, 0, smooth_semantics):
+    print("Sensitivity at delay", delay, ":", gradient)
+
 # A separate constant family x(t) in [1,2], enclosed at all times.
 def state_box():
     return FloatDPExactBox([FloatDPExactInterval(FloatDP(1, dp), FloatDP(2, dp))])
@@ -30,3 +33,5 @@ print("Continuous satisfaction:", verified)
 print("Continuous robustness:", robustness(property_formula, continuous, 0, options))
 print("Smooth grid robustness:", robustness(property_formula, continuous, 0, smooth_semantics, options))
 print("Smoothing enclosure on grid:", smooth_robustness_enclosure(property_formula, continuous, 0, smooth_semantics, options))
+for delay, gradient in robustness_gradient(property_formula, continuous, 0, smooth_semantics, options):
+    print("Validated grid sensitivity at delay", delay, ":", gradient)

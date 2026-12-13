@@ -169,3 +169,59 @@ def test_explicit_semantics():
     assert smooth_robustness_enclosure(f, v, 0, smooth).lower().raw().get_d() <= 0
     assert len(robustness_trace(f, a, standard)) == 1
     assert len(smooth_robustness_enclosure_trace(f, v, smooth)) == 1
+
+
+def test_robustness_gradient():
+    x, y = RealVariable("x"), RealVariable("y")
+    space = RealSpace([x, y])
+    p = predicate(sqr(RealExpression(x)) + 2 * RealExpression(y) >= Real(0))
+    f = F(p, (0, 1))
+    approximate = STLSampledSignal(space)
+    validated = ValidatedSTLSampledSignal(space)
+    for t in (2, 3):
+        approximate.append(t, FloatDPApproximationVector([1, 0], dp))
+        validated.append(t, FloatDPBoundsVector([1, 0], dp))
+    semantics = STLSmoothSemantics(1)
+    grad = robustness_gradient(f, approximate, 2, semantics)
+    assert len(grad) == 2
+    for k, (delay, value) in enumerate(grad):
+        assert delay == Rational(k)
+        assert value[0].raw().get_d() == pytest.approx(1)
+        assert value[1].raw().get_d() == pytest.approx(1)
+    bounds = robustness_gradient(f, validated, 2, semantics)
+    assert len(bounds) == 2
+    for k, (delay, value) in enumerate(bounds):
+        assert delay == Rational(k)
+        for j in (0, 1):
+            assert value[j].lower().raw().get_d() <= 1 <= value[j].upper().raw().get_d()
+    q = predicate(RealExpression(x) >= Real(0))
+    assert robustness_gradient(q | q, approximate, 2, semantics)[0][1][0].raw().get_d() == pytest.approx(1)
+    assert robustness_gradient(~q, approximate, 2, semantics)[0][1][0].raw().get_d() == pytest.approx(-1)
+    continuous = ApproximateContinuousTimeSignal(space, (0, 2),
+        lambda t: FloatDPApproximationPoint([FloatDPApproximation(1, dp), FloatDPApproximation(0, dp)]))
+    grad = robustness_gradient(f, continuous, 0, semantics, STLContinuousMonitorOptions(1))
+    assert len(grad) == 2
+    assert grad[0][1][0].raw().get_d() == pytest.approx(1)
+    with pytest.raises(ValueError):
+        robustness_gradient(truth(), approximate, 2, semantics)
+
+
+def test_validated_continuous_gradient():
+    x = RealVariable("x")
+    space = RealSpace([x])
+    p = predicate(RealExpression(x) >= Real(0))
+
+    def state_box():
+        return FloatDPExactBox([FloatDPExactInterval(FloatDP(1, dp), FloatDP(1, dp))])
+
+    signal = ValidatedContinuousTimeSignal(space, (0, 2),
+        lambda t: state_box(), lambda interval: state_box())
+    grid = STLContinuousMonitorOptions(Rational(1, 2))
+    semantics = STLSmoothSemantics(1)
+    for start in (0, (0, 1)):
+        grad = robustness_gradient(G(p, (0, 1)), signal, start, semantics, grid)
+        assert len(grad) == 3
+        for k, (delay, value) in enumerate(grad):
+            assert delay == Rational(k, 2)
+            assert value[0].lower().raw().get_d() == pytest.approx(1 / 3)
+            assert value[0].upper().raw().get_d() == pytest.approx(1 / 3)

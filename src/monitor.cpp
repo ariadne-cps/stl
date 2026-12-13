@@ -25,7 +25,7 @@
  *  @brief Shared temporal traversal and independent quantitative aggregation policies.
  */
 
-#include "stl/monitor.hpp"
+#include "stl/gradient.hpp"
 
 #include "function/taylor_model.hpp"
 
@@ -34,6 +34,7 @@
 #include <optional>
 #include <stdexcept>
 #include <type_traits>
+#include <utility>
 
 namespace Ariadne {
 
@@ -126,39 +127,135 @@ X smooth_max_pair(const X& a, const X& b, const X& beta) {
     }
 }
 
+// Optional reverse-mode tape; ordinary monitoring uses the same traversal
+// without recording any edges.
+template<class X>
+struct SmoothValue {
+    X margin;
+    SizeType node;
+};
+
+template<class X>
+class SmoothArithmetic {
+    static constexpr SizeType inactive = std::numeric_limits<SizeType>::max();
+    using Edge = std::pair<SizeType, X>;
+    using Value = SmoothValue<X>;
+    bool _record = false;
+    std::vector<std::vector<Edge>> _tape;
+
+    static bool finite(const X& value) {
+        if constexpr (Same<X, FloatDPApproximation>) {
+            return is_finite(value.raw()) ? true : false;
+        } else {
+            return is_finite(value.lower_raw()) && is_finite(value.upper_raw()) ? true : false;
+        }
+    }
+
+    SizeType record(std::vector<Edge> edges) {
+        for (const auto& edge : edges) { check_margin(edge.second); }
+        const SizeType i = _tape.size();
+        _tape.push_back(std::move(edges));
+        return i;
+    }
+
+  public:
+    void enable_recording() { _record = true; }
+    bool recording() const { return _record; }
+
+    Value constant(const X& x) const { return {x, inactive}; }
+
+    Value leaf(const X& x) {
+        if (!_record) { return constant(x); }
+        if (!finite(x)) { throw std::domain_error("STL smooth gradient requires finite atomic margins"); }
+        return {x, record({})};
+    }
+
+    Value negate(const Value& a) {
+        const X result = -a.margin;
+        if (a.node == inactive) { return constant(result); }
+        return {result, record({{a.node, X(-1, dp)}})};
+    }
+
+    Value maximum(const Value& a, const Value& b, const X& beta) {
+        const X result = smooth_max_pair(a.margin, b.margin, beta);
+        if (!_record) { return constant(result); }
+        const bool fa = finite(a.margin);
+        const bool fb = finite(b.margin);
+        if (!fa || !fb) {
+            // Nonfinite operands may only be structural constants, not overflow.
+            if ((!fa && a.node != inactive) || (!fb && b.node != inactive)) {
+                throw std::domain_error("Nonfinite STL smooth gradient intermediate");
+            }
+            if (fa && finite(result)) { return {result, a.node}; }
+            if (fb && finite(result)) { return {result, b.node}; }
+            return constant(result);
+        }
+        if (!finite(result)) { throw std::domain_error("Nonfinite STL smooth gradient intermediate"); }
+        std::vector<Edge> edges;
+        if (a.node != inactive) {
+            edges.emplace_back(a.node, sigmoid(beta * (a.margin - b.margin)));
+        }
+        if (b.node != inactive) {
+            edges.emplace_back(b.node, sigmoid(beta * (b.margin - a.margin)));
+        }
+        if (edges.empty()) { return constant(result); }
+        return {result, record(std::move(edges))};
+    }
+
+    Value subtract_constant(const Value& a, const X& offset) const {
+        return {a.margin - offset, a.node};
+    }
+
+    std::vector<X> adjoints(const Value& root) const {
+        if (!finite(root.margin)) { throw std::domain_error("STL smooth gradient requires finite robustness"); }
+        std::vector<X> result(_tape.size(), X(0, dp));
+        if (root.node == inactive) { return result; }
+        result[root.node] = X(1, dp);
+        for (SizeType i = _tape.size(); i > 0; --i) {
+            for (const auto& edge : _tape[i - 1]) {
+                result[edge.first] += result[i - 1] * edge.second;
+                check_margin(result[edge.first]);
+            }
+        }
+        return result;
+    }
+};
+
 // Maintain the unnormalized n-ary log-sum-exp, then normalize once using the
 // total arity. Minima use the exact negation dual of the maximum operation.
 template<class X>
 class SmoothAggregate {
+    using Value = SmoothValue<X>;
+    SmoothArithmetic<X>& _arithmetic;
     const X& _beta;
     STLSmoothMode _mode;
     bool _minimum;
     SizeType _count = 0;
-    X _sum;
+    Value _sum;
 
   public:
-    SmoothAggregate(const X& beta, STLSmoothMode mode, bool minimum)
-        : _beta(beta), _mode(minimum ? dual_mode(mode) : mode), _minimum(minimum), _sum(-FloatDP::inf(dp)) {}
+    SmoothAggregate(SmoothArithmetic<X>& arithmetic, const X& beta, STLSmoothMode mode, bool minimum)
+        : _arithmetic(arithmetic), _beta(beta), _mode(minimum ? dual_mode(mode) : mode), _minimum(minimum),
+          _sum(arithmetic.constant(X(-FloatDP::inf(dp)))) {}
 
-    void add(const X& value) {
-        check_margin(value);
-        const X term = _minimum ? -value : value;
+    void add(const Value& value) {
+        check_margin(value.margin);
+        const Value term = _minimum ? _arithmetic.negate(value) : value;
         if (_count == 0) { _sum = term; }
-        else { _sum = smooth_max_pair(_sum, term, _beta); }
+        else { _sum = _arithmetic.maximum(_sum, term, _beta); }
         ++_count;
-        check_margin(_sum);
+        check_margin(_sum.margin);
     }
 
-    X result() const {
-        X value = _sum;
+    Value result() const {
+        Value value = _sum;
         if (_count > 1 && _mode == STLSmoothMode::LowerRobustness) {
-            value = value - log(X(Integer(_count), dp)) / _beta;
+            value = _arithmetic.subtract_constant(value, log(X(Integer(_count), dp)) / _beta);
         }
-        check_margin(value);
-        return _minimum ? -value : value;
+        check_margin(value.margin);
+        return _minimum ? _arithmetic.negate(value) : value;
     }
 };
-
 
 // Standard qualitative and quantitative algebra. The arithmetic type depends
 // only on the signal paradigm; strict zero comparisons remain independent.
@@ -206,23 +303,27 @@ template<class P>
 class SmoothPolicy {
   public:
     using X = typename STLSignalTraits<P>::ScalarType;
-    using Value = X;
+    using Value = SmoothValue<X>;
     static constexpr bool cover_cells = false;
 
   private:
     X _beta;
+    SmoothArithmetic<X> _arithmetic;
 
   public:
     explicit SmoothPolicy(const STLSmoothSemantics& semantics) : _beta(semantics.beta(), dp) {}
-    static Value constant(Bool value) { return X(value ? FloatDP::inf(dp) : -FloatDP::inf(dp)); }
-    static Value atom(const X& value, Bool) { check_margin(value); return value; }
-    static Value negate(const Value& a) { return -a; }
+    Value constant(Bool value) const { return _arithmetic.constant(X(value ? FloatDP::inf(dp) : -FloatDP::inf(dp))); }
+    Value atom(const X& value, Bool) { check_margin(value); return _arithmetic.leaf(value); }
+    Value negate(const Value& a) { return _arithmetic.negate(a); }
+    void enable_recording() { _arithmetic.enable_recording(); }
+    bool recording() const { return _arithmetic.recording(); }
+    std::vector<X> adjoints(const Value& root) const { return _arithmetic.adjoints(root); }
 
     class Aggregate {
         SmoothAggregate<X> _aggregate;
       public:
-        Aggregate(const SmoothPolicy& policy, STLSmoothMode mode, bool minimum)
-            : _aggregate(policy._beta, mode, minimum) {}
+        Aggregate(SmoothPolicy& policy, STLSmoothMode mode, bool minimum)
+            : _aggregate(policy._arithmetic, policy._beta, mode, minimum) {}
         void add(const Value& value) { _aggregate.add(value); }
         Value result() const { return _aggregate.result(); }
     };
@@ -345,6 +446,12 @@ class MonitorEngine {
     static constexpr bool cells = Continuous && Same<P, ValidatedTag> && Policy::cover_cells;
     TimeDomain<P, Continuous> _time;
     Policy _policy;
+    struct Leaf {
+        SizeType node;
+        TimeWindow time;
+        const STLAtomicPredicate* predicate;
+    };
+    std::vector<Leaf> _leaves;
     SizeType _remaining;
     std::map<const void*, std::map<STLSmoothMode, std::map<TimeWindow, Value, TimeWindowLess>>> _cache;
     std::map<const STLAtomicPredicate*, EffectiveScalarMultivariateFunction> _functions;
@@ -353,7 +460,11 @@ class MonitorEngine {
         auto it = _functions.find(&p);
         if (it == _functions.end()) { it = _functions.emplace(&p, p.margin(_time.space())).first; }
         const Bool strict = p.comparison() == STLComparison::Less || p.comparison() == STLComparison::Greater;
-        return _policy.atom(_time.observe(it->second, t), strict);
+        const Value value = _policy.atom(_time.observe(it->second, t), strict);
+        if constexpr (!Policy::cover_cells) {
+            if (_policy.recording()) { _leaves.push_back({value.node, t, &p}); }
+        }
+        return value;
     }
 
     Value binary(const Value& a, const Value& b, STLSmoothMode mode, bool minimum) {
@@ -456,10 +567,50 @@ class MonitorEngine {
 
     X enclosure(const STLFormula& f, const TimeWindow& t) requires (Same<P, ValidatedTag> && !Policy::cover_cells) {
         _time.check_query(f, t);
-        const X lower = evaluate(f, t, STLSmoothMode::LowerRobustness);
-        const X upper = evaluate(f, t, STLSmoothMode::UpperRobustness);
+        const X lower = evaluate(f, t, STLSmoothMode::LowerRobustness).margin;
+        const X upper = evaluate(f, t, STLSmoothMode::UpperRobustness).margin;
         const X result(lower.lower_raw(), upper.upper_raw());
         check_margin(result);
+        return result;
+    }
+
+    std::vector<std::pair<Rational, Vector<X>>> gradient(const STLFormula& f, const TimeWindow& t) requires (!Policy::cover_cells) {
+        _time.check_query(f, t);
+        _policy.enable_recording();
+        const Value root = evaluate(f, t, STLSmoothMode::Conventional);
+        const auto adjoints = _policy.adjoints(root);
+        // Accumulate all occurrences (including shared formula nodes) at
+        // the same relative time in the signal's declared coordinate order.
+        std::map<TimeWindow, Vector<X>, TimeWindowLess> gradients;
+        std::map<const STLAtomicPredicate*, std::vector<EffectiveScalarMultivariateFunction>> derivatives;
+        const SizeType dimension = _time.space().dimension();
+        for (const auto& leaf : _leaves) {
+            auto g = gradients.try_emplace(leaf.time, dimension, X(0, dp)).first;
+            const X& weight = adjoints[leaf.node];
+            if constexpr (Same<X, FloatDPApproximation>) {
+                if (weight.raw() == 0) { continue; }
+            } else {
+                if (weight.lower_raw() == 0 && weight.upper_raw() == 0) { continue; }
+            }
+            auto d = derivatives.find(leaf.predicate);
+            if (d == derivatives.end()) {
+                std::vector<EffectiveScalarMultivariateFunction> partials;
+                const auto& function = _functions.at(leaf.predicate);
+                for (SizeType k = 0; k < dimension; ++k) { partials.push_back(function.derivative(k)); }
+                d = derivatives.emplace(leaf.predicate, std::move(partials)).first;
+            }
+            for (SizeType k = 0; k < dimension; ++k) {
+                const X partial = _time.observe(d->second[k], leaf.time);
+                check_margin(partial);
+                const X accumulated = g->second.get(k) + weight * partial;
+                check_margin(accumulated);
+                g->second.set(k, accumulated);
+            }
+        }
+        std::vector<std::pair<Rational, Vector<X>>> result;
+        for (auto& entry : gradients) {
+            result.emplace_back(entry.first.lower - t.lower, std::move(entry.second));
+        }
         return result;
     }
 
@@ -493,7 +644,7 @@ FloatDPApproximation robustness(const STLFormula& f, const SampledSignalInterfac
     return StandardMonitor<ApproximateTag, false>(s, semantics).at(f, {t, t}).margin;
 }
 FloatDPApproximation robustness(const STLFormula& f, const SampledSignalInterface<ApproximateTag>& s, const Rational& t, const STLSmoothSemantics& semantics) {
-    return SmoothMonitor<ApproximateTag, false>(s, semantics).at(f, {t, t});
+    return SmoothMonitor<ApproximateTag, false>(s, semantics).at(f, {t, t}).margin;
 }
 
 Bool satisfies(const STLFormula& f, const ContinuousTimeSignalInterface<ApproximateTag>& s, const Rational& t, const STLContinuousMonitorOptions& grid) {
@@ -506,7 +657,7 @@ FloatDPApproximation robustness(const STLFormula& f, const ContinuousTimeSignalI
     return StandardMonitor<ApproximateTag, true>(s, semantics, grid).at(f, {t, t}).margin;
 }
 FloatDPApproximation robustness(const STLFormula& f, const ContinuousTimeSignalInterface<ApproximateTag>& s, const Rational& t, const STLSmoothSemantics& semantics, const STLContinuousMonitorOptions& grid) {
-    return SmoothMonitor<ApproximateTag, true>(s, semantics, grid).at(f, {t, t});
+    return SmoothMonitor<ApproximateTag, true>(s, semantics, grid).at(f, {t, t}).margin;
 }
 
 ValidatedKleenean satisfies(const STLFormula& f, const SampledSignalInterface<ValidatedTag>& s, const Rational& t) {
@@ -519,7 +670,7 @@ FloatDPBounds robustness(const STLFormula& f, const SampledSignalInterface<Valid
     return StandardMonitor<ValidatedTag, false>(s, semantics).at(f, {t, t}).margin;
 }
 FloatDPBounds robustness(const STLFormula& f, const SampledSignalInterface<ValidatedTag>& s, const Rational& t, const STLSmoothSemantics& semantics) {
-    return SmoothMonitor<ValidatedTag, false>(s, semantics).at(f, {t, t});
+    return SmoothMonitor<ValidatedTag, false>(s, semantics).at(f, {t, t}).margin;
 }
 FloatDPBounds smooth_robustness_enclosure(const STLFormula& f, const SampledSignalInterface<ValidatedTag>& s, const Rational& t,
     const STLSmoothSemantics& semantics) {
@@ -536,7 +687,7 @@ FloatDPBounds robustness(const STLFormula& f, const ContinuousTimeSignalInterfac
     return StandardMonitor<ValidatedTag, true>(s, semantics, grid).at(f, {t, t}).margin;
 }
 FloatDPBounds robustness(const STLFormula& f, const ContinuousTimeSignalInterface<ValidatedTag>& s, const Rational& t, const STLSmoothSemantics& semantics, const STLContinuousMonitorOptions& grid) {
-    return SmoothMonitor<ValidatedTag, true>(s, semantics, grid).at(f, {t, t});
+    return SmoothMonitor<ValidatedTag, true>(s, semantics, grid).at(f, {t, t}).margin;
 }
 FloatDPBounds smooth_robustness_enclosure(const STLFormula& f, const ContinuousTimeSignalInterface<ValidatedTag>& s, const Rational& t,
     const STLSmoothSemantics& semantics, const STLContinuousMonitorOptions& grid) {
@@ -553,7 +704,7 @@ FloatDPBounds robustness(const STLFormula& f, const ContinuousTimeSignalInterfac
     return StandardMonitor<ValidatedTag, true>(s, semantics, grid).at(f, {t.lower_bound(), t.upper_bound()}).margin;
 }
 FloatDPBounds robustness(const STLFormula& f, const ContinuousTimeSignalInterface<ValidatedTag>& s, const RationalInterval& t, const STLSmoothSemantics& semantics, const STLContinuousMonitorOptions& grid) {
-    return SmoothMonitor<ValidatedTag, true>(s, semantics, grid).at(f, {t.lower_bound(), t.upper_bound()});
+    return SmoothMonitor<ValidatedTag, true>(s, semantics, grid).at(f, {t.lower_bound(), t.upper_bound()}).margin;
 }
 FloatDPBounds smooth_robustness_enclosure(const STLFormula& f, const ContinuousTimeSignalInterface<ValidatedTag>& s, const RationalInterval& t,
     const STLSmoothSemantics& semantics, const STLContinuousMonitorOptions& grid) {
@@ -576,7 +727,10 @@ std::vector<FloatDPApproximation> robustness_trace(const STLFormula& f, const Sa
     return result;
 }
 std::vector<FloatDPApproximation> robustness_trace(const STLFormula& f, const SampledSignalInterface<ApproximateTag>& s, const STLSmoothSemantics& semantics) {
-    return SmoothMonitor<ApproximateTag, false>(s, semantics).trace(f);
+    SmoothMonitor<ApproximateTag, false> monitor(s, semantics);
+    std::vector<FloatDPApproximation> result;
+    for (const auto& value : monitor.trace(f)) { result.push_back(value.margin); }
+    return result;
 }
 
 std::vector<ValidatedKleenean> satisfaction_trace(const STLFormula& f, const SampledSignalInterface<ValidatedTag>& s) {
@@ -595,13 +749,46 @@ std::vector<FloatDPBounds> robustness_trace(const STLFormula& f, const SampledSi
     return result;
 }
 std::vector<FloatDPBounds> robustness_trace(const STLFormula& f, const SampledSignalInterface<ValidatedTag>& s, const STLSmoothSemantics& semantics) {
-    return SmoothMonitor<ValidatedTag, false>(s, semantics).trace(f);
+    SmoothMonitor<ValidatedTag, false> monitor(s, semantics);
+    std::vector<FloatDPBounds> result;
+    for (const auto& value : monitor.trace(f)) { result.push_back(value.margin); }
+    return result;
 }
 
 std::vector<FloatDPBounds> smooth_robustness_enclosure_trace(const STLFormula& f, const SampledSignalInterface<ValidatedTag>& s,
     const STLSmoothSemantics& semantics) {
     SmoothMonitor<ValidatedTag, false> monitor(s, semantics);
     return monitor.trace(f, [&](const TimeWindow& t) { return monitor.enclosure(f, t); });
+}
+
+std::vector<std::pair<Rational, Vector<FloatDPApproximation>>> robustness_gradient(
+        const STLFormula& f, const SampledSignalInterface<ApproximateTag>& s, const Rational& t,
+        const STLSmoothSemantics& semantics) {
+    return SmoothMonitor<ApproximateTag, false>(s, semantics).gradient(f, {t, t});
+}
+
+std::vector<std::pair<Rational, Vector<FloatDPBounds>>> robustness_gradient(
+        const STLFormula& f, const SampledSignalInterface<ValidatedTag>& s, const Rational& t,
+        const STLSmoothSemantics& semantics) {
+    return SmoothMonitor<ValidatedTag, false>(s, semantics).gradient(f, {t, t});
+}
+
+std::vector<std::pair<Rational, Vector<FloatDPApproximation>>> robustness_gradient(
+        const STLFormula& f, const ContinuousTimeSignalInterface<ApproximateTag>& s, const Rational& t,
+        const STLSmoothSemantics& semantics, const STLContinuousMonitorOptions& grid) {
+    return SmoothMonitor<ApproximateTag, true>(s, semantics, grid).gradient(f, {t, t});
+}
+
+std::vector<std::pair<Rational, Vector<FloatDPBounds>>> robustness_gradient(
+        const STLFormula& f, const ContinuousTimeSignalInterface<ValidatedTag>& s, const Rational& t,
+        const STLSmoothSemantics& semantics, const STLContinuousMonitorOptions& grid) {
+    return SmoothMonitor<ValidatedTag, true>(s, semantics, grid).gradient(f, {t, t});
+}
+
+std::vector<std::pair<Rational, Vector<FloatDPBounds>>> robustness_gradient(
+        const STLFormula& f, const ContinuousTimeSignalInterface<ValidatedTag>& s, const RationalInterval& t,
+        const STLSmoothSemantics& semantics, const STLContinuousMonitorOptions& grid) {
+    return SmoothMonitor<ValidatedTag, true>(s, semantics, grid).gradient(f, {t.lower_bound(), t.upper_bound()});
 }
 
 } // namespace Ariadne

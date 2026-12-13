@@ -17,6 +17,7 @@ Ariadne STL is the standalone C++20 Signal Temporal Logic module of [Ariadne](ht
 - Approximate and validated signal interfaces for integer-step, irregularly sampled and continuous physical time, using points and abstract compact sets respectively.
 - Qualitative satisfaction and quantitative robustness monitoring of sampled and continuous-time signals, with validated enclosures, sampled traces and uniform continuous-time query intervals.
 - Independent standard and smooth quantitative semantics, evaluated in approximate or validated arithmetic; separate conservative enclosures including smoothing bias.
+- Reverse-mode state sensitivities of conventional smooth robustness, with approximate gradients and validated gradient enclosures.
 - C++ and Python interfaces.
 
 Validated continuous-time monitoring uses interval observation enclosures to account for all intervening times; sampled monitoring considers only the supplied sample times. Smooth monitoring of continuous signals uses a finite relative-delay grid; validated evaluation encloses the same smooth grid objective as approximate evaluation. Separate smoothing enclosures cover both standard and smooth grid robustness, not full continuous-time extrema. Until uses an inclusive prefix, and Release is its negation dual. See [the design documentation](doc/stl_design.md) for semantic conventions.
