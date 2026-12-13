@@ -122,6 +122,7 @@ class Fixture : public Ariadne::Testing::ContextFixture {
         ARIADNE_TESTING_PROVE(identical(negation_normal_form(!(a && b)), na || nb));
         ARIADNE_TESTING_PROVE(identical(negation_normal_form(G(a, window)), G(a, window)));
         ARIADNE_TESTING_PROVE(identical(negation_normal_form(F(a, window)), F(a, window)));
+        ARIADNE_TESTING_PROVE(identical(negation_normal_form(!F(a, window)), G(na, window)));
         ARIADNE_TESTING_PROVE(identical(negation_normal_form(U(a, b, window)), U(a, b, window)));
         ARIADNE_TESTING_PROVE(identical(negation_normal_form(R(a, b, window)), R(a, b, window)));
         ARIADNE_TESTING_PROVE(identical(negation_normal_form(!R(a, b, window)), U(na, nb, window)));
