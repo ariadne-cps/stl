@@ -139,7 +139,7 @@ class Fixture : public Ariadne::Testing::ContextFixture {
         ARIADNE_TESTING_EXPECT_SAME(robustness(f, v, Rational(0), coarse), FloatDPBounds(0, 1, dp));
         const auto coarse_evidence = satisfies(f, v, Rational(0), coarse);
         ARIADNE_TESTING_PROVE(!definitely(coarse_evidence) && possibly(coarse_evidence));
-        ARIADNE_TESTING_EXPECT_SAME(robustness(f, v, Rational(0), fine), FloatDPBounds(0.5, dp));
+        ARIADNE_TESTING_EXPECT_SAME(robustness(f, v, Rational(0), fine), FloatDPBounds(Rational(1, 2), dp));
         ARIADNE_TESTING_PROVE(definitely(satisfies(f, v, Rational(0), fine)));
         ARIADNE_TESTING_EXPECT_SAME(robustness(R(!safe, !goal, {0, 1}), v, Rational(0), coarse), FloatDPBounds(-1, 0, dp));
     }
