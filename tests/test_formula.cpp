@@ -108,6 +108,57 @@ class Fixture : public Ariadne::Testing::ContextFixture {
         ARIADNE_TESTING_PROVE(!satisfies(normal, signal, 0));
         ARIADNE_TESTING_PROVE(robustness(f, signal, 0).raw() == 1);
     }
+    void test_normal_form_polarities() {
+        RealVariable x("x");
+        const auto a = predicate(RealExpression(x) > 0);
+        const auto b = predicate(RealExpression(x) >= 1);
+        const auto na = predicate(a.atomic_predicate().complement());
+        const auto nb = predicate(b.atomic_predicate().complement());
+        const STLTimeInterval window(1, 3);
+
+        ARIADNE_TESTING_PROVE(identical(negation_normal_form(truth()), truth()));
+        ARIADNE_TESTING_PROVE(identical(negation_normal_form(falsity()), falsity()));
+        ARIADNE_TESTING_PROVE(identical(negation_normal_form(a && b), a && b));
+        ARIADNE_TESTING_PROVE(identical(negation_normal_form(!(a && b)), na || nb));
+        ARIADNE_TESTING_PROVE(identical(negation_normal_form(G(a, window)), G(a, window)));
+        ARIADNE_TESTING_PROVE(identical(negation_normal_form(F(a, window)), F(a, window)));
+        ARIADNE_TESTING_PROVE(identical(negation_normal_form(U(a, b, window)), U(a, b, window)));
+        ARIADNE_TESTING_PROVE(identical(negation_normal_form(R(a, b, window)), R(a, b, window)));
+        ARIADNE_TESTING_PROVE(identical(negation_normal_form(!R(a, b, window)), U(na, nb, window)));
+    }
+    void test_structural_differences() {
+        RealVariable x("x");
+        RealSpace sp({x});
+        const auto p = predicate(RealExpression(x), STLComparison::Greater);
+        ARIADNE_TESTING_PROVE(p.kind() == STLFormulaKind::Atom);
+        ARIADNE_TESTING_PROVE(p.atomic_predicate().comparison() == STLComparison::Greater);
+        STLSampledSignal signal(sp);
+        signal.append(0, {FloatDPApproximation(0, dp)});
+        signal.append(1, {FloatDPApproximation(2, dp)});
+        ARIADNE_TESTING_PROVE(!satisfies(p, signal, 0));
+        ARIADNE_TESTING_PROVE(satisfies(p, signal, 1));
+        ARIADNE_TESTING_PROVE(robustness(p, signal, 1).raw() == 2);
+
+        ARIADNE_TESTING_PROVE(!identical(truth(), falsity()));
+        ARIADNE_TESTING_PROVE(!identical(G(p, {0, 2}), F(p, {0, 2})));
+        ARIADNE_TESTING_PROVE(!identical(G(p, {0, 2}), G(p, {1, 2})));
+        ARIADNE_TESTING_PROVE(!identical(G(p, {0, 2}), G(p, {0, 3})));
+    }
+    void test_printing() {
+        const auto printed = [](const STLFormula& f) {
+            std::ostringstream os;
+            os << f;
+            return os.str();
+        };
+        const STLTimeInterval window(1, 3);
+        std::ostringstream interval;
+        interval << window;
+        ARIADNE_TESTING_PROVE(printed(truth()) == "true");
+        ARIADNE_TESTING_PROVE(printed(falsity()) == "false");
+        ARIADNE_TESTING_PROVE(printed(!truth()) == "!(true)");
+        ARIADNE_TESTING_PROVE(printed(truth() || falsity()) == "(true || false)");
+        ARIADNE_TESTING_PROVE(printed(R(truth(), falsity(), window)) == "(true R" + interval.str() + " false)");
+    }
 };
 int main(int argc, char** argv) {
     ARIADNE_TESTING_SUITE("test_formula");
@@ -115,5 +166,8 @@ int main(int argc, char** argv) {
     ARIADNE_TESTING_ADD_TEST(Fixture, test_operators);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_normal_form);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_shared_formula_graph);
+    ARIADNE_TESTING_ADD_TEST(Fixture, test_normal_form_polarities);
+    ARIADNE_TESTING_ADD_TEST(Fixture, test_structural_differences);
+    ARIADNE_TESTING_ADD_TEST(Fixture, test_printing);
     return ARIADNE_TESTING_RUN_TESTS_WITH_ARGS(argc, argv);
 }
