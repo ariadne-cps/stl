@@ -77,14 +77,20 @@ class Fixture : public Ariadne::Testing::ContextFixture {
         auto p = predicate(RealExpression(x) >= 2);
         ARIADNE_TESTING_PROVE(satisfies(G(p, {0, 2}), s, 2));
         ARIADNE_TESTING_PROVE(s.step(2) == Integer(4));
-        FunctionalContinuousTimeSignal<ValidatedTag> c(sp, RationalInterval(0, 2),
-            [](const Rational&) { return stl_compact_set(FloatDPExactBox{FloatDPExactInterval(1, 2)}); },
-            [](const RationalInterval&) { return stl_compact_set(FloatDPExactBox{FloatDPExactInterval(0, 3)}); });
+        FunctionalContinuousTimeSignal<ValidatedTag> c(sp, RationalInterval(Rational(0), Rational(2)),
+            [](const Rational&) { return stl_compact_set(FloatDPExactBox{FloatDPExactInterval(FloatDP(1, dp), FloatDP(2, dp))}); },
+            [](const RationalInterval&) { return stl_compact_set(FloatDPExactBox{FloatDPExactInterval(FloatDP(0, dp), FloatDP(3, dp))}); });
+        ARIADNE_TESTING_PROVE(c.domain().lower_bound() == Rational(0));
+        ARIADNE_TESTING_PROVE(c.domain().upper_bound() == Rational(2));
         auto f = make_function(sp, RealExpression(x));
         ARIADNE_TESTING_EXPECT_SAME(c.evaluate_range(f, Rational(1)), FloatDPBounds(1, 2, dp));
-        ARIADNE_TESTING_EXPECT_SAME(c.evaluate_range(f, RationalInterval(0, 2)), FloatDPBounds(0, 3, dp));
+        ARIADNE_TESTING_EXPECT_SAME(c.evaluate_range(f, RationalInterval(Rational(0), Rational(2))), FloatDPBounds(0, 3, dp));
         Bool rejected = false;
-        try { (void)c.evaluate_range(f, RationalInterval(0, 3)); }
+        try { (void)c.evaluate_range(f, Rational(3)); }
+        catch (const std::invalid_argument&) { rejected = true; }
+        ARIADNE_TESTING_PROVE(rejected);
+        rejected = false;
+        try { (void)c.evaluate_range(f, RationalInterval(Rational(0), Rational(3))); }
         catch (const std::invalid_argument&) { rejected = true; }
         ARIADNE_TESTING_PROVE(rejected);
     }
