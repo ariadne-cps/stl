@@ -258,11 +258,30 @@ SizeType SampledSignalInterface<P>::index(const Rational& t) const {
 }
 
 template<class P>
+typename SampledSignalInterface<P>::ValueType SampledSignalInterface<P>::evaluate(const Rational& t) const {
+    return value(index(t));
+}
+
+template<class P>
+SizeType SampledSignalInterface<P>::dimension() const { return space().dimension(); }
+
+template<class P>
+Bool SampledSignalInterface<P>::empty() const { return size() == 0; }
+
+template<class P>
 Integer DiscreteTimeSignalInterface<P>::step(SizeType i) const {
     if (i >= this->size()) {
         throw std::out_of_range("STL discrete signal step index");
     }
     return first_step() + Integer(i);
+}
+
+template<class P>
+Rational DiscreteTimeSignalInterface<P>::time(SizeType i) const { return Rational(step(i)); }
+
+template<class P>
+typename DiscreteTimeSignalInterface<P>::ValueType DiscreteTimeSignalInterface<P>::value(SizeType i) const {
+    return evaluate(step(i));
 }
 
 FloatDPApproximation ContinuousTimeSignalInterface<ApproximateTag>::evaluate_range(
@@ -406,6 +425,20 @@ void BasicSTLSampledSignal<P>::append(const Rational& t, const Vector<ScalarType
         }
         append_box(t, box);
     }
+}
+
+template<class P>
+const RealSpace& BasicSTLSampledSignal<P>::space() const { return _space; }
+
+template<class P>
+SizeType BasicSTLSampledSignal<P>::size() const { return _times.size(); }
+
+template<class P>
+Rational BasicSTLSampledSignal<P>::time(SizeType i) const { return _times.at(i); }
+
+template<class P>
+typename BasicSTLSampledSignal<P>::ValueType BasicSTLSampledSignal<P>::value(SizeType i) const {
+    return _values.at(i);
 }
 
 template class SampledSignalInterface<ApproximateTag>;

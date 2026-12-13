@@ -108,11 +108,11 @@ class SampledSignalInterface {
     /** @brief Find the exact sample index; reject times not in the sampled domain. */
     SizeType index(const Rational& t) const;
     /** @brief Evaluate at a sampled instant. */
-    ValueType evaluate(const Rational& t) const { return value(index(t)); }
+    ValueType evaluate(const Rational& t) const;
     /** @brief Dimension of the observed state. */
-    SizeType dimension() const { return space().dimension(); }
+    SizeType dimension() const;
     /** @brief Whether the signal has any samples. */
-    Bool empty() const { return size() == 0; }
+    Bool empty() const;
 };
 
 /** @brief Discrete-time signal over consecutive integer steps, not physical-time samples.
@@ -131,9 +131,9 @@ class DiscreteTimeSignalInterface : public SampledSignalInterface<P> {
     /** @brief Convert a sample index to its exact integer step. */
     Integer step(SizeType i) const;
     /** @brief Exact rational representation of the integer step. */
-    Rational time(SizeType i) const final { return Rational(step(i)); }
+    Rational time(SizeType i) const final;
     /** @brief Access a value by sample index. */
-    ValueType value(SizeType i) const final { return evaluate(step(i)); }
+    ValueType value(SizeType i) const final;
 };
 
 /** @brief Continuous physical-time signal with paradigm-specific queries. */
@@ -310,13 +310,13 @@ class BasicSTLSampledSignal : public SampledSignalInterface<P> {
     /** @brief Append a numerical vector; converts to a point or a box. */
     void append(const Rational&, const Vector<ScalarType>&);
     /** @brief Ordered state variables. */
-    const RealSpace& space() const override { return _space; }
+    const RealSpace& space() const override;
     /** @brief Number of stored samples. */
-    SizeType size() const override { return _times.size(); }
+    SizeType size() const override;
     /** @brief Exact timestamp at index i. */
-    Rational time(SizeType i) const override { return _times.at(i); }
+    Rational time(SizeType i) const override;
     /** @brief Stored point or compact set at index i. */
-    ValueType value(SizeType i) const override { return _values.at(i); }
+    ValueType value(SizeType i) const override;
 };
 
 /** @brief Approximate finite sampled signal. */
