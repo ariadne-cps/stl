@@ -147,9 +147,9 @@ class NormalForm {
             case STLFormulaKind::Release:
                 return negated ? U(transform(f.child(0), true), transform(f.child(1), true), f.interval())
                                : R(transform(f.child(0), false), transform(f.child(1), false), f.interval());
-            default:
-                throw std::logic_error("Unknown STL formula node");
         }
+        // Keep the switch exhaustive so newly introduced kinds require a case.
+        throw std::logic_error("Unknown STL formula node");
     }
 
   public:
@@ -179,7 +179,8 @@ Bool identical(const STLFormula& a, const STLFormula& b) {
         if (!visited[lhs.node_identity()].insert(rhs.node_identity()).second) {
             continue;
         }
-        if (lhs.kind() != rhs.kind() || lhs.arity() != rhs.arity()) {
+        // Each node kind has a fixed arity, guaranteed by its private construction.
+        if (lhs.kind() != rhs.kind()) {
             return false;
         }
         if (lhs.kind() == STLFormulaKind::Atom) {
@@ -221,8 +222,8 @@ std::ostream& operator<<(std::ostream& os, const STLFormula& f) {
             return os << '(' << f.child(0) << " U" << f.interval() << ' ' << f.child(1) << ')';
         case STLFormulaKind::Release:
             return os << '(' << f.child(0) << " R" << f.interval() << ' ' << f.child(1) << ')';
-        default:
-            throw std::logic_error("Unknown STL formula node");
     }
+    // Keep the switch exhaustive so newly introduced kinds require a case.
+    throw std::logic_error("Unknown STL formula node");
 }
 } // namespace Ariadne
