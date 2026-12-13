@@ -240,7 +240,8 @@ def test_exact_large_times_and_keyword_monitoring():
     assert len(robustness_trace(formula=p, signal=signal)) == 2
     steps = ApproximateDiscreteTimeSignal(space, -start, 2,
         lambda k: FloatDPApproximationPoint([FloatDPApproximation(1, dp)]))
-    assert steps.first_step() == Integer(str(-start))
+    assert steps.first_step() == -pow(Integer(2), 80)
+    assert str(steps.step(1)) == str(1 - start)
     assert satisfies(formula=G(p, (0, 1)), signal=steps, time=-start)
     assert STLTimeInterval(0, start).contains(start)
     with pytest.raises(TypeError):
