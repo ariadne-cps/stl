@@ -25,13 +25,70 @@
  *  @brief Semantic and numerical tests of STL signal.
  */
 
+#include <memory>
 #include <sstream>
 #include <stdexcept>
+#include <utility>
+#include <vector>
 
 #include "ariadne-stl.hpp"
 #include "ariadne-testing.hpp"
 
 using namespace Ariadne;
+
+namespace {
+
+class SampledSetOracle : public SampledSignalInterface<ValidatedTag> {
+    RealSpace _space;
+    std::vector<ValueType> _values;
+
+  public:
+    SampledSetOracle(const RealSpace& space, std::vector<ValueType> values)
+        : _space(space), _values(std::move(values)) {}
+    const RealSpace& space() const override { return _space; }
+    SizeType size() const override { return _values.size(); }
+    Rational time(SizeType i) const override { return Rational(i); }
+    ValueType value(SizeType i) const override { return _values.at(i); }
+};
+
+class SampledObservationOracle final : public SampledSetOracle {
+    FloatDPBounds _observation;
+
+  public:
+    SampledObservationOracle(const RealSpace& space, const ValueType& set, const FloatDPBounds& observation)
+        : SampledSetOracle(space, {set}), _observation(observation) {}
+    using SampledSetOracle::evaluate_range;
+    FloatDPBounds evaluate_range(const EffectiveScalarMultivariateFunction&, SizeType) const override { return _observation; }
+};
+
+class ContinuousSetOracle final : public ContinuousTimeSignalInterface<ValidatedTag> {
+    RealSpace _space;
+    ValueType _value;
+
+  public:
+    ContinuousSetOracle(const RealSpace& space, const ValueType& value) : _space(space), _value(value) {}
+    const RealSpace& space() const override { return _space; }
+    RationalInterval domain() const override { return {Rational(0), Rational(1)}; }
+    ValueType evaluate(const Rational&) const override { return _value; }
+    ValueType range(const RationalInterval&) const override { return _value; }
+};
+
+class ReportedDimensionSet final : public ValidatedEuclideanCompactSetInterface {
+    ValidatedEuclideanCompactSet _set;
+    DimensionType _dimension;
+
+  public:
+    ReportedDimensionSet(const ValidatedEuclideanCompactSet& set, DimensionType dimension)
+        : _set(set), _dimension(dimension) {}
+    ReportedDimensionSet* clone() const override { return new ReportedDimensionSet(*this); }
+    DimensionType dimension() const override { return _dimension; }
+    ValidatedLowerKleenean inside(const FloatDPExactBox& box) const override { return _set.inside(box); }
+    ValidatedLowerKleenean separated(const FloatDPExactBox& box) const override { return _set.separated(box); }
+    FloatDPUpperBox bounding_box() const override { return _set.bounding_box(); }
+    OutputStream& _write(OutputStream& os) const override { return os << _set; }
+};
+
+} // namespace
 
 class Fixture : public Ariadne::Testing::ContextFixture {
   public:
@@ -249,6 +306,7 @@ class Fixture : public Ariadne::Testing::ContextFixture {
         ARIADNE_TESTING_PROVE(first.dimension() == sp.dimension());
         ARIADNE_TESTING_PROVE(last.dimension() == sp.dimension());
         ARIADNE_TESTING_PROVE(calls == 2);
+        ARIADNE_TESTING_EXPECT_THROWS(std::out_of_range, (void)signal.step(signal.size()));
         const Signal malformed(sp, Integer(2), 3, wrong_dimension);
         rejected = false;
         try {
@@ -280,6 +338,140 @@ class Fixture : public Ariadne::Testing::ContextFixture {
                 return stl_compact_set(FloatDPExactBox{FloatDPExactInterval(v, v), FloatDPExactInterval(v, v)});
             });
     }
+    void test_sampled_input_contracts() {
+        const RealVariable x("x"), y("y");
+        const RealSpace space({x});
+        const RealSpace larger_space({x, y});
+        const auto observation = make_function(space, RealExpression(x));
+        const auto large_observation = make_function(larger_space, RealExpression(x) + y);
+        STLSampledSignal approximate(space);
+        ValidatedSTLSampledSignal validated(space);
+        const FloatDPApproximationPoint point(Vector<FloatDPApproximation>{FloatDPApproximation(1, dp)});
+        const auto set = stl_compact_set(FloatDPExactBox{FloatDPExactInterval(FloatDP(1, dp), FloatDP(2, dp))});
+        const auto wrong_set = stl_compact_set(FloatDPExactBox(0));
+        const Rational positive_inf = Rational::inf();
+
+        ARIADNE_TESTING_EXPECT_THROWS(std::invalid_argument, approximate.append_point(positive_inf, point));
+        ARIADNE_TESTING_EXPECT_THROWS(std::invalid_argument, validated.append_set(positive_inf, set));
+        ARIADNE_TESTING_EXPECT_THROWS(std::invalid_argument, approximate.append(0, Vector<FloatDPApproximation>{}));
+        ARIADNE_TESTING_EXPECT_THROWS(std::invalid_argument, validated.append_set(0, wrong_set));
+        const FloatDPApproximationPoint wrong_point(Vector<FloatDPApproximation>{FloatDPApproximation(1, dp), FloatDPApproximation(2, dp)});
+        ARIADNE_TESTING_EXPECT_THROWS(std::invalid_argument, approximate.append_point(0, wrong_point));
+        const FloatDPApproximationPoint nonfinite(Vector<FloatDPApproximation>{FloatDPApproximation(FloatDP::inf(dp))});
+        ARIADNE_TESTING_EXPECT_THROWS(std::invalid_argument, approximate.append_point(0, nonfinite));
+        ARIADNE_TESTING_PROVE(approximate.empty());
+        ARIADNE_TESTING_PROVE(validated.empty());
+
+        approximate.append_point(0, point);
+        validated.append_set(0, set);
+        validated.append_set(2, set);
+        ARIADNE_TESTING_EXPECT_THROWS(std::invalid_argument, validated.append_set(2, set));
+        ARIADNE_TESTING_EXPECT_THROWS(std::invalid_argument, (void)approximate.index(positive_inf));
+        ARIADNE_TESTING_EXPECT_THROWS(std::invalid_argument, (void)validated.index(positive_inf));
+        ARIADNE_TESTING_EXPECT_THROWS(std::invalid_argument, (void)validated.index(1));
+        ARIADNE_TESTING_EXPECT_THROWS(std::invalid_argument, (void)validated.index(3));
+        ARIADNE_TESTING_EXPECT_THROWS(std::out_of_range, (void)approximate.evaluate_range(observation, 1));
+        ARIADNE_TESTING_EXPECT_THROWS(std::out_of_range, (void)validated.evaluate_range(observation, 2));
+        ARIADNE_TESTING_EXPECT_THROWS(std::invalid_argument, (void)approximate.evaluate_range(large_observation, 0));
+        ARIADNE_TESTING_PROVE(approximate.size() == 1);
+        ARIADNE_TESTING_PROVE(validated.size() == 2);
+    }
+    void test_compact_set_contracts() {
+        const RealVariable x("x");
+        const RealSpace space({x});
+        const auto interval = [](int l, int u) { return FloatDPExactInterval(FloatDP(l, dp), FloatDP(u, dp)); };
+        const FloatDPExactBox box{interval(1, 2)};
+        const auto set = stl_compact_set(box);
+        const std::unique_ptr<const SetInterfaceBase<RealVector>> clone(set.reference().clone());
+        const auto& cloned_set = dynamic_cast<const ValidatedEuclideanCompactSetInterface&>(*clone);
+        ARIADNE_TESTING_PROVE(definitely(cloned_set.inside(FloatDPExactBox{interval(0, 3)})));
+        ARIADNE_TESTING_PROVE(definitely(cloned_set.separated(FloatDPExactBox{interval(3, 4)})));
+        std::ostringstream printed, expected;
+        printed << set;
+        expected << box;
+        ARIADNE_TESTING_PROVE(printed.str() == expected.str());
+
+        const auto observation = make_function(space, RealExpression(x));
+        const auto empty_box = stl_compact_set(FloatDPExactBox(0));
+        const ValidatedEuclideanCompactSet wrong_box(ReportedDimensionSet(empty_box, 1));
+        ARIADNE_TESTING_EXPECT_THROWS_MESSAGE(std::invalid_argument, (void)stl_observation_range(observation, empty_box), "observation dimension mismatch");
+        ARIADNE_TESTING_EXPECT_THROWS_MESSAGE(std::invalid_argument, (void)stl_observation_range(observation, wrong_box), "bounding box dimension mismatch");
+        ValidatedSTLSampledSignal signal(space);
+        ARIADNE_TESTING_EXPECT_THROWS_MESSAGE(std::invalid_argument, signal.append_set(0, wrong_box), "bounding box dimension mismatch");
+        ARIADNE_TESTING_PROVE(signal.empty());
+
+        const auto positive_inf = FloatDP::inf(dp);
+        for (const auto& invalid: {FloatDPExactInterval(-positive_inf, FloatDP(0, dp)), FloatDPExactInterval(FloatDP(0, dp), positive_inf), interval(2, 1)}) {
+            ARIADNE_TESTING_EXPECT_THROWS_MESSAGE(std::invalid_argument, (void)stl_compact_set(FloatDPExactBox{invalid}), "nonempty bounded state enclosure");
+            const Vector<FloatDPBounds> values{FloatDPBounds(invalid.lower_bound(), invalid.upper_bound())};
+            ARIADNE_TESTING_EXPECT_THROWS_MESSAGE(std::invalid_argument, signal.append(0, values), "interval sample must be finite and ordered");
+        }
+        ARIADNE_TESTING_PROVE(signal.empty());
+    }
+    void test_sampled_oracle_contracts() {
+        const RealVariable x("x");
+        const RealSpace space({x});
+        const auto f = make_function(space, RealExpression(x));
+        const auto set = stl_compact_set(FloatDPExactBox{FloatDPExactInterval(FloatDP(0, dp), FloatDP(1, dp))});
+        const auto wrong_dimension = stl_compact_set(FloatDPExactBox(0));
+        const ValidatedEuclideanCompactSet wrong_box(ReportedDimensionSet(wrong_dimension, 1));
+        const RationalInterval window(Rational(0), Rational(1));
+        const SampledSetOracle first_bad(space, {wrong_dimension, set});
+        const SampledSetOracle next_bad(space, {set, wrong_dimension});
+        const SampledSetOracle first_box_bad(space, {wrong_box, set});
+        const SampledSetOracle next_box_bad(space, {set, wrong_box});
+        ARIADNE_TESTING_EXPECT_THROWS(std::invalid_argument, (void)first_bad.evaluate_range(f, 0));
+        ARIADNE_TESTING_EXPECT_THROWS(std::invalid_argument, (void)first_bad.range(window));
+        ARIADNE_TESTING_EXPECT_THROWS(std::invalid_argument, (void)next_bad.range(window));
+        ARIADNE_TESTING_EXPECT_THROWS(std::invalid_argument, (void)first_box_bad.range(window));
+        ARIADNE_TESTING_EXPECT_THROWS(std::invalid_argument, (void)next_box_bad.range(window));
+
+        const auto nan = FloatDP::nan(dp);
+        const FloatDP zero(0, dp), one(1, dp);
+        const RationalInterval instant(Rational(0), Rational(0));
+        for (const auto& invalid: {FloatDPBounds(nan, zero), FloatDPBounds(zero, nan), FloatDPBounds(one, zero)}) {
+            const SampledObservationOracle oracle(space, set, invalid);
+            ARIADNE_TESTING_EXPECT_THROWS(std::domain_error, (void)oracle.evaluate_range(f, instant));
+        }
+    }
+    void test_continuous_oracle_contracts() {
+        using Approximate = FunctionalContinuousTimeSignal<ApproximateTag>;
+        using Validated = FunctionalContinuousTimeSignal<ValidatedTag>;
+        const RealVariable x("x"), y("y");
+        const RealSpace space({x});
+        const auto f = make_function(space, RealExpression(x));
+        const auto wrong_function = make_function(RealSpace({x, y}), RealExpression(x) + y);
+        const RationalInterval domain(Rational(0), Rational(1));
+        const Approximate::Evaluator point = [](const Rational&) {
+            return FloatDPApproximationPoint(Vector<FloatDPApproximation>{FloatDPApproximation(0, dp)});
+        };
+        const auto good_set = stl_compact_set(FloatDPExactBox{FloatDPExactInterval(FloatDP(0, dp), FloatDP(1, dp))});
+        const auto bad_set = stl_compact_set(FloatDPExactBox(0));
+        const Validated::Evaluator evaluate = [good_set](const Rational&) { return good_set; };
+        const Validated::RangeEvaluator range = [good_set](const RationalInterval&) { return good_set; };
+        const auto positive_inf = Rational::inf();
+        const RationalInterval reversed(Rational(1), Rational(0));
+        const RationalInterval unbounded_below(-positive_inf, Rational(1)), unbounded_above(Rational(0), positive_inf);
+        for (const auto& invalid: {unbounded_below, unbounded_above, reversed}) {
+            ARIADNE_TESTING_EXPECT_THROWS_MESSAGE(std::invalid_argument, (void)Approximate(space, invalid, point), "finite nonempty time domain");
+        }
+        ARIADNE_TESTING_EXPECT_THROWS(std::invalid_argument, (void)Approximate(space, domain, {}));
+        ARIADNE_TESTING_EXPECT_THROWS(std::invalid_argument, (void)Validated(space, domain, {}, range));
+        ARIADNE_TESTING_EXPECT_THROWS(std::invalid_argument, (void)Validated(space, domain, evaluate, {}));
+        const Approximate approximate(space, domain, point);
+        ARIADNE_TESTING_EXPECT_THROWS(std::invalid_argument, (void)approximate.evaluate_range(wrong_function, Rational(0)));
+        const Approximate malformed_point(space, domain, [](const Rational&) {
+            return FloatDPApproximationPoint(Vector<FloatDPApproximation>{});
+        });
+        ARIADNE_TESTING_EXPECT_THROWS(std::invalid_argument, (void)malformed_point.evaluate(Rational(0)));
+        const Validated malformed_set(space, domain, [bad_set](const Rational&) { return bad_set; }, [bad_set](const RationalInterval&) { return bad_set; });
+        ARIADNE_TESTING_EXPECT_THROWS(std::invalid_argument, (void)malformed_set.evaluate(Rational(0)));
+        ARIADNE_TESTING_EXPECT_THROWS(std::invalid_argument, (void)malformed_set.range(domain));
+        const ContinuousSetOracle oracle(space, bad_set);
+        ARIADNE_TESTING_EXPECT_THROWS_MESSAGE(std::invalid_argument, (void)oracle.evaluate_range(f, reversed), "Empty STL time interval");
+        ARIADNE_TESTING_EXPECT_THROWS_MESSAGE(std::invalid_argument, (void)oracle.evaluate_range(f, Rational(0)), "signal dimension mismatch");
+        ARIADNE_TESTING_EXPECT_THROWS_MESSAGE(std::invalid_argument, (void)oracle.evaluate_range(f, domain), "signal dimension mismatch");
+    }
 };
 int main(int argc, char** argv) {
     ARIADNE_TESTING_SUITE("test_signal");
@@ -291,5 +483,9 @@ int main(int argc, char** argv) {
     ARIADNE_TESTING_ADD_TEST(Fixture, test_approximate_observation_contract);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_sampled_evaluation);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_discrete_contracts);
+    ARIADNE_TESTING_ADD_TEST(Fixture, test_sampled_input_contracts);
+    ARIADNE_TESTING_ADD_TEST(Fixture, test_compact_set_contracts);
+    ARIADNE_TESTING_ADD_TEST(Fixture, test_sampled_oracle_contracts);
+    ARIADNE_TESTING_ADD_TEST(Fixture, test_continuous_oracle_contracts);
     return ARIADNE_TESTING_RUN_TESTS_WITH_ARGS(argc, argv);
 }
