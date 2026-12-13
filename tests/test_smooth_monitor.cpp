@@ -1,0 +1,168 @@
+/***************************************************************************
+ *            tests/test_smooth_monitor.cpp
+ *
+ *  Copyright  2026  Luca Geretti
+ ****************************************************************************/
+
+/*
+ *  This file is part of Ariadne STL.
+ *
+ *  Ariadne STL is free software: you can redistribute it and/or modify
+ *  it under the terms of the GNU General Public License as published by
+ *  the Free Software Foundation, either version 3 of the License, or
+ *  (at your option) any later version.
+ *
+ *  Ariadne STL is distributed in the hope that it will be useful,
+ *  but WITHOUT ANY WARRANTY; without even the implied warranty of
+ *  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ *  GNU General Public License for more details.
+ *
+ *  You should have received a copy of the GNU General Public License
+ *  along with Ariadne STL. If not, see <https://www.gnu.org/licenses/>.
+ */
+
+/** @file tests/test_smooth_monitor.cpp
+ *  @brief Tests of approximate and validated smooth STL robustness.
+ */
+
+#include "ariadne-stl.hpp"
+#include "ariadne-testing.hpp"
+
+#include <cmath>
+#include <stdexcept>
+
+using namespace Ariadne;
+
+class Fixture : public Ariadne::Testing::ContextFixture {
+  public:
+    explicit Fixture(Ariadne::Testing::Context& context) : ContextFixture(context) {}
+
+    void test_modes() {
+        RealVariable x("x");
+        RealSpace sp({x});
+        STLSampledSignal a(sp);
+        ValidatedSTLSampledSignal v(sp);
+        for (int i = 0; i < 3; ++i) {
+            a.append(i, {FloatDPApproximation(0, dp)});
+            v.append(i, {FloatDPBounds(0, dp)});
+        }
+        const auto p = predicate(RealExpression(x) >= 0);
+        const STLSmoothMonitorOptions lower(1, STLSmoothMode::LowerRobustness);
+        const STLSmoothMonitorOptions upper(1, STLSmoothMode::UpperRobustness);
+        const STLSmoothMonitorOptions conventional(1, STLSmoothMode::Conventional);
+        const auto f = F(p, {0, 2});
+        const auto g = G(p, {0, 2});
+        ARIADNE_TESTING_PROVE(std::abs(smooth_robustness(f, a, 0, lower).raw().get_d()) < 1e-12);
+        ARIADNE_TESTING_PROVE(std::abs(smooth_robustness(g, a, 0, upper).raw().get_d()) < 1e-12);
+        ARIADNE_TESTING_PROVE(std::abs(smooth_robustness(f, a, 0, conventional).raw().get_d() - std::log(3.0)) < 1e-12);
+        ARIADNE_TESTING_PROVE(std::abs(smooth_robustness(g, a, 0, conventional).raw().get_d() + std::log(3.0)) < 1e-12);
+        const auto enclosure = smooth_robustness(f, v, 0, upper);
+        const auto reference = log(FloatDPBounds(3, dp));
+        ARIADNE_TESTING_PROVE(enclosure.lower_raw() <= reference.upper_raw());
+        ARIADNE_TESTING_PROVE(enclosure.upper_raw() >= reference.lower_raw());
+        ARIADNE_TESTING_PROVE(enclosure.lower_raw().get_d() > 1.09);
+        ARIADNE_TESTING_PROVE(enclosure.upper_raw().get_d() < 1.10);
+        ARIADNE_TESTING_PROVE(smooth_robustness_trace(F(p, {0, 1}), a, lower).size() == 2);
+        ARIADNE_TESTING_PROVE(smooth_robustness_trace(F(p, {0, 1}), v, lower).size() == 2);
+    }
+
+    void test_bounds_and_duality() {
+        RealVariable x("x");
+        RealSpace sp({x});
+        STLSampledSignal a(sp);
+        ValidatedSTLSampledSignal v(sp);
+        for (int i = 0; i < 3; ++i) {
+            a.append(i, {FloatDPApproximation(i, dp)});
+            v.append(i, {FloatDPBounds(i, dp)});
+        }
+        const auto safe = predicate(RealExpression(x) < 3);
+        const auto goal = predicate(RealExpression(x) >= 1);
+        const auto f = U(safe, goal, {1, 2});
+        const STLSmoothMonitorOptions lower(2, STLSmoothMode::LowerRobustness);
+        const STLSmoothMonitorOptions upper(2, STLSmoothMode::UpperRobustness);
+        const auto hard = robustness(f, a, 0).raw();
+        const auto l = smooth_robustness(f, a, 0, lower);
+        const auto u = smooth_robustness(f, a, 0, upper);
+        ARIADNE_TESTING_PROVE(l.raw() < hard);
+        ARIADNE_TESTING_PROVE(u.raw() > hard);
+        ARIADNE_TESTING_PROVE(smooth_robustness(f, v, 0, lower).upper_raw() < hard);
+        ARIADNE_TESTING_PROVE(smooth_robustness(f, v, 0, upper).lower_raw() > hard);
+        const auto dual = R(!safe, !goal, {1, 2});
+        ARIADNE_TESTING_PROVE(std::abs(smooth_robustness(dual, a, 0, lower).raw().get_d() + u.raw().get_d()) < 1e-12);
+        ARIADNE_TESTING_PROVE(std::abs(smooth_robustness(!f, a, 0, upper).raw().get_d() + l.raw().get_d()) < 1e-12);
+        const auto nested = G(F(goal, {0, 1}), {0, 1}) || (safe && goal);
+        const auto nested_hard = robustness(nested, a, 0).raw();
+        ARIADNE_TESTING_PROVE(smooth_robustness(nested, a, 0, lower).raw() <= nested_hard);
+        ARIADNE_TESTING_PROVE(smooth_robustness(nested, a, 0, upper).raw() >= nested_hard);
+        const STLSmoothMonitorOptions sharper(100, STLSmoothMode::LowerRobustness);
+        ARIADNE_TESTING_PROVE(std::abs(smooth_robustness(f, a, 0, sharper).raw().get_d() - hard.get_d()) < 0.05);
+    }
+
+    void test_uncertainty_and_stability() {
+        RealVariable x("x");
+        RealSpace sp({x});
+        ValidatedSTLSampledSignal v(sp);
+        v.append(0, {FloatDPBounds(-1, 2, dp)});
+        const auto p = predicate(RealExpression(x) >= 0);
+        const STLSmoothMonitorOptions lower(1, STLSmoothMode::LowerRobustness);
+        const auto enclosed = smooth_robustness(p || p, v, 0, lower);
+        ARIADNE_TESTING_PROVE(enclosed.lower_raw() <= -1);
+        ARIADNE_TESTING_PROVE(enclosed.upper_raw() >= 2);
+        STLSampledSignal a(sp);
+        a.append(0, {FloatDPApproximation(1000, dp)});
+        const auto stable = smooth_robustness(p || !p, a, 0, STLSmoothMonitorOptions(100));
+        ARIADNE_TESTING_PROVE(is_finite(stable.raw()));
+        ARIADNE_TESTING_PROVE(stable.raw().get_d() > 999.9);
+        a.append(2, {FloatDPApproximation(1000, dp)});
+        ARIADNE_TESTING_PROVE(is_inf(smooth_robustness(G(p, {1, 1}), a, 0).raw()));
+        ARIADNE_TESTING_PROVE(smooth_robustness(G(p, {1, 1}), a, 0).raw() > 0);
+        ARIADNE_TESTING_PROVE(smooth_robustness(F(p, {1, 1}), a, 0).raw() < 0);
+        ARIADNE_TESTING_PROVE(smooth_robustness(F(p, {0, 0}), a, 0).raw() == 1000);
+        ARIADNE_TESTING_PROVE(smooth_robustness(truth(), a, 0).raw() > 0);
+        ARIADNE_TESTING_PROVE(smooth_robustness(falsity(), a, 0).raw() < 0);
+    }
+
+    void test_continuous_grid() {
+        RealVariable x("x");
+        RealSpace sp({x});
+        const RationalInterval domain(Rational(0), Rational(2));
+        FunctionalContinuousTimeSignal<ApproximateTag> a(sp, domain,
+            [](const Rational&) { return FloatDPApproximationPoint(Vector<FloatDPApproximation>{FloatDPApproximation(1, dp)}); });
+        const auto enclosure = []() {
+            return stl_compact_set(FloatDPExactBox{FloatDPExactInterval(FloatDP(1, dp), FloatDP(2, dp))});
+        };
+        FunctionalContinuousTimeSignal<ValidatedTag> v(sp, domain,
+            [enclosure](const Rational&) { return enclosure(); },
+            [enclosure](const RationalInterval&) { return enclosure(); });
+        const auto p = predicate(RealExpression(x) >= 0);
+        const auto f = F(p, {0, 1});
+        const STLSmoothMonitorOptions upper(1, STLSmoothMode::UpperRobustness);
+        const STLContinuousMonitorOptions grid(Rational(1, 2));
+        const auto value = smooth_robustness(f, a, Rational(0), upper, grid);
+        ARIADNE_TESTING_PROVE(std::abs(value.raw().get_d() - (1 + std::log(3.0))) < 1e-12);
+        const auto bounds = smooth_robustness(f, v, RationalInterval(Rational(0), Rational(1)), upper, grid);
+        ARIADNE_TESTING_PROVE(bounds.lower_raw().get_d() > 2.09);
+        ARIADNE_TESTING_PROVE(bounds.lower_raw().get_d() < 2.10);
+        ARIADNE_TESTING_PROVE(bounds.upper_raw().get_d() > 3.09);
+        ARIADNE_TESTING_PROVE(bounds.upper_raw().get_d() < 3.10);
+        Bool rejected = false;
+        try { (void)smooth_robustness(f, a, Rational(2), upper, grid); } catch (const std::invalid_argument&) { rejected = true; }
+        ARIADNE_TESTING_PROVE(rejected);
+        rejected = false;
+        try { (void)smooth_robustness(f, a, Rational(0), upper, STLContinuousMonitorOptions(Rational(1), 1)); }
+        catch (const std::runtime_error&) { rejected = true; }
+        ARIADNE_TESTING_PROVE(rejected);
+        rejected = false;
+        try { (void)STLSmoothMonitorOptions(Rational(0)); } catch (const std::invalid_argument&) { rejected = true; }
+        ARIADNE_TESTING_PROVE(rejected);
+    }
+};
+
+int main(int argc, char** argv) {
+    ARIADNE_TESTING_SUITE("test_smooth_monitor");
+    ARIADNE_TESTING_ADD_TEST(Fixture, test_modes);
+    ARIADNE_TESTING_ADD_TEST(Fixture, test_bounds_and_duality);
+    ARIADNE_TESTING_ADD_TEST(Fixture, test_uncertainty_and_stability);
+    ARIADNE_TESTING_ADD_TEST(Fixture, test_continuous_grid);
+    return ARIADNE_TESTING_RUN_TESTS_WITH_ARGS(argc, argv);
+}

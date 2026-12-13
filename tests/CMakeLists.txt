@@ -1,5 +1,5 @@
 include(CTest)
-set(UNIT_TESTS test_time_interval test_predicate test_formula test_signal test_monitor test_continuous_monitor)
+set(UNIT_TESTS test_time_interval test_predicate test_formula test_signal test_monitor test_continuous_monitor test_smooth_monitor)
 foreach(TEST ${UNIT_TESTS})
     add_executable(${TEST} ${TEST}.cpp)
     target_link_libraries(${TEST} PRIVATE ariadne-stl stl ariadne-testing)

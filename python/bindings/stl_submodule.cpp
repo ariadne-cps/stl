@@ -285,4 +285,41 @@ void stl_submodule(py::module& m) {
         }
         return robustness(f, s, exact_time(t), options);
     }, py::arg("formula"), py::arg("signal"), py::arg("time"), py::arg("options") = STLContinuousMonitorOptions());
+    py::enum_<STLSmoothMode>(m, "STLSmoothMode")
+        .value("LowerRobustness", STLSmoothMode::LowerRobustness)
+        .value("UpperRobustness", STLSmoothMode::UpperRobustness)
+        .value("Conventional", STLSmoothMode::Conventional);
+    py::class_<STLSmoothMonitorOptions>(m, "STLSmoothMonitorOptions")
+        .def(py::init([](const py::object& beta, STLSmoothMode mode) {
+            return STLSmoothMonitorOptions(exact_time(beta), mode);
+        }), py::arg("beta") = py::cast(Rational(10)), py::arg("mode") = STLSmoothMode::LowerRobustness)
+        .def("beta", &STLSmoothMonitorOptions::beta, py::return_value_policy::copy)
+        .def("mode", &STLSmoothMonitorOptions::mode);
+    using ApproximateSampled = SampledSignalInterface<ApproximateTag>;
+    using ValidatedSampled = SampledSignalInterface<ValidatedTag>;
+    m.def("smooth_robustness", [](const STLFormula& f, const ApproximateSampled& s, const py::object& t, const STLSmoothMonitorOptions& options) {
+        return smooth_robustness(f, s, exact_time(t), options);
+    }, py::arg("formula"), py::arg("signal"), py::arg("time"), py::arg("options") = STLSmoothMonitorOptions());
+    m.def("smooth_robustness", [](const STLFormula& f, const ValidatedSampled& s, const py::object& t, const STLSmoothMonitorOptions& options) {
+        return smooth_robustness(f, s, exact_time(t), options);
+    }, py::arg("formula"), py::arg("signal"), py::arg("time"), py::arg("options") = STLSmoothMonitorOptions());
+    m.def("smooth_robustness_trace", [](const STLFormula& f, const ApproximateSampled& s, const STLSmoothMonitorOptions& options) {
+        return smooth_robustness_trace(f, s, options);
+    }, py::arg("formula"), py::arg("signal"), py::arg("options") = STLSmoothMonitorOptions());
+    m.def("smooth_robustness_trace", [](const STLFormula& f, const ValidatedSampled& s, const STLSmoothMonitorOptions& options) {
+        return smooth_robustness_trace(f, s, options);
+    }, py::arg("formula"), py::arg("signal"), py::arg("options") = STLSmoothMonitorOptions());
+    m.def("smooth_robustness", [](const STLFormula& f, const ApproximateContinuous& s, const py::object& t,
+                                  const STLSmoothMonitorOptions& options, const STLContinuousMonitorOptions& grid) {
+        return smooth_robustness(f, s, exact_time(t), options, grid);
+    }, py::arg("formula"), py::arg("signal"), py::arg("time"), py::arg("options") = STLSmoothMonitorOptions(),
+       py::arg("grid") = STLContinuousMonitorOptions());
+    m.def("smooth_robustness", [](const STLFormula& f, const ValidatedContinuous& s, const py::object& t,
+                                  const STLSmoothMonitorOptions& options, const STLContinuousMonitorOptions& grid) {
+        if (py::isinstance<py::tuple>(t) || py::isinstance<py::list>(t)) {
+            return smooth_robustness(f, s, physical_interval(t), options, grid);
+        }
+        return smooth_robustness(f, s, exact_time(t), options, grid);
+    }, py::arg("formula"), py::arg("signal"), py::arg("time"), py::arg("options") = STLSmoothMonitorOptions(),
+       py::arg("grid") = STLContinuousMonitorOptions());
 }

@@ -90,3 +90,52 @@ def test_continuous_monitor():
         STLContinuousMonitorOptions(0)
     with pytest.raises(RuntimeError):
         robustness(G(p, (0, 2)), approximate, 0, STLContinuousMonitorOptions(1, 1))
+
+
+def test_smooth_robustness():
+    import math
+    x = RealVariable("x")
+    space = RealSpace([x])
+    p = predicate(RealExpression(x) >= Real(0))
+    approximate = STLSampledSignal(space)
+    validated = ValidatedSTLSampledSignal(space)
+    for t in range(3):
+        approximate.append(t, FloatDPApproximationVector([0], dp))
+        validated.append(t, FloatDPBoundsVector([0], dp))
+    lower = STLSmoothMonitorOptions(1, STLSmoothMode.LowerRobustness)
+    upper = STLSmoothMonitorOptions(1, STLSmoothMode.UpperRobustness)
+    conventional = STLSmoothMonitorOptions(1, STLSmoothMode.Conventional)
+    f = F(p, (0, 2))
+    assert abs(smooth_robustness(f, approximate, 0, lower).raw().get_d()) < 1e-12
+    assert smooth_robustness(f, approximate, 0, upper).raw().get_d() == pytest.approx(math.log(3))
+    assert smooth_robustness(G(p, (0, 2)), approximate, 0, conventional).raw().get_d() == pytest.approx(-math.log(3))
+    result = smooth_robustness(f, validated, 0, upper)
+    assert 1.09 < result.lower().raw().get_d() <= result.upper().raw().get_d() < 1.10
+    assert len(smooth_robustness_trace(F(p, (0, 1)), validated, lower)) == 2
+    with pytest.raises(ValueError):
+        STLSmoothMonitorOptions(0)
+    with pytest.raises(ValueError):
+        smooth_robustness(F(p, (0, 3)), approximate, 0)
+
+
+def test_smooth_continuous_grid():
+    import math
+    x = RealVariable("x")
+    space = RealSpace([x])
+    p = predicate(RealExpression(x) >= Real(0))
+    approximate = ApproximateContinuousTimeSignal(space, (0, 2),
+        lambda t: FloatDPApproximationPoint([FloatDPApproximation(1, dp)]))
+
+    def state_box():
+        return FloatDPExactBox([FloatDPExactInterval(FloatDP(1, dp), FloatDP(2, dp))])
+
+    validated = ValidatedContinuousTimeSignal(space, (0, 2),
+        lambda t: state_box(), lambda interval: state_box())
+    grid = STLContinuousMonitorOptions(Rational(1, 2), 1000)
+    smooth = STLSmoothMonitorOptions(1, STLSmoothMode.UpperRobustness)
+    f = F(p, (0, 1))
+    value = smooth_robustness(f, approximate, 0, smooth, grid)
+    assert value.raw().get_d() == pytest.approx(1 + math.log(3))
+    result = smooth_robustness(f, validated, (0, 1), smooth, grid)
+    assert 2.09 < result.lower().raw().get_d() < 2.10
+    assert 3.09 < result.upper().raw().get_d() < 3.10

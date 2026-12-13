@@ -49,6 +49,8 @@ int main() {
     std::cout << specification << '\n';
     std::cout << "Sampled satisfaction: " << satisfies(specification, signal, 0) << '\n';
     std::cout << "Sampled robustness: " << robustness(specification, signal, 0) << '\n';
+    const STLSmoothMonitorOptions smooth_options(Rational(10), STLSmoothMode::LowerRobustness);
+    std::cout << "Sampled smooth lower robustness: " << smooth_robustness(specification, signal, 0, smooth_options) << '\n';
     // A separate exact trajectory x(t)=t on [0,2].
     // The interval callback encloses every state between the endpoints.
     const auto enclosure = [](const Rational& lower, const Rational& upper) {
