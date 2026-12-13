@@ -116,7 +116,8 @@ SizeType SampledSignalInterface<P>::index(const Rational& t) const {
         if (time(middle) < t) { lower = middle + 1; }
         else { upper = middle; }
     }
-    if (lower == size() || time(lower) != t) { throw std::invalid_argument("STL evaluation time is not a sample"); }
+    if (lower == size()) { throw std::invalid_argument("STL evaluation time is not a sample"); }
+    if (time(lower) != t) { throw std::invalid_argument("STL evaluation time is not a sample"); }
     return lower;
 }
 
@@ -182,8 +183,14 @@ ValidatedEuclideanCompactSet FunctionalContinuousTimeSignal<ValidatedTag>::range
 
 template<class P>
 void BasicSTLSampledSignal<P>::append_value(const Rational& t, const ValueType& value) {
-    if (!is_finite(t) || (!_times.empty() && t <= _times.back())) {
-        throw std::invalid_argument("STL timestamps must be finite and strictly increasing");
+    if (!is_finite(t)) {
+        throw std::invalid_argument("STL timestamps must be finite");
+    }
+    // Rational comparisons return Boolean, whose logical operators are not short-circuiting.
+    if (!_times.empty()) {
+        if (t <= _times.back()) {
+            throw std::invalid_argument("STL timestamps must be strictly increasing");
+        }
     }
     if (value.dimension() != this->dimension()) { throw std::invalid_argument("STL sample dimension mismatch"); }
     if constexpr (Same<P, ApproximateTag>) {

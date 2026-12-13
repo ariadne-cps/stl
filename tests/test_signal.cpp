@@ -52,6 +52,23 @@ class Fixture : public Ariadne::Testing::ContextFixture {
         try { (void)s.index(Rational(1, 4)); } catch (const std::invalid_argument&) { rejected = true; }
         ARIADNE_TESTING_PROVE(rejected);
     }
+    void test_index_boundaries() {
+        RealVariable x("x");
+        STLSampledSignal s(RealSpace({x}));
+        Bool rejected = false;
+        try { (void)s.index(0); } catch (const std::invalid_argument&) { rejected = true; }
+        ARIADNE_TESTING_PROVE(rejected);
+        s.append(0, {FloatDPApproximation(1, dp)});
+        ARIADNE_TESTING_PROVE(s.index(0) == 0);
+        rejected = false;
+        try { (void)s.index(1); } catch (const std::invalid_argument&) { rejected = true; }
+        ARIADNE_TESTING_PROVE(rejected);
+        rejected = false;
+        try { s.append(-1, {FloatDPApproximation(2, dp)}); }
+        catch (const std::invalid_argument&) { rejected = true; }
+        ARIADNE_TESTING_PROVE(rejected);
+        ARIADNE_TESTING_PROVE(s.size() == 1);
+    }
     void test_paradigms() {
         RealVariable x("x");
         RealSpace sp({x});
@@ -86,6 +103,7 @@ class Fixture : public Ariadne::Testing::ContextFixture {
 int main(int argc, char** argv) {
     ARIADNE_TESTING_SUITE("test_signal");
     ARIADNE_TESTING_ADD_TEST(Fixture, test_times);
+    ARIADNE_TESTING_ADD_TEST(Fixture, test_index_boundaries);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_dimensions);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_paradigms);
     return ARIADNE_TESTING_RUN_TESTS_WITH_ARGS(argc, argv);

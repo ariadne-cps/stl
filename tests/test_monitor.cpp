@@ -36,6 +36,28 @@ using namespace Ariadne;
 class Fixture : public Ariadne::Testing::ContextFixture {
   public:
     explicit Fixture(Ariadne::Testing::Context& context) : ContextFixture(context) {}
+    void test_empty_and_singleton() {
+        RealVariable x("x");
+        RealSpace sp({x});
+        STLSampledSignal s(sp);
+        ValidatedSTLSampledSignal v(sp);
+        auto p = predicate(RealExpression(x) >= 0);
+        auto f = G(p, {0, 0});
+        ARIADNE_TESTING_PROVE(satisfaction_trace(f, s).empty());
+        ARIADNE_TESTING_PROVE(robustness_trace(f, s).empty());
+        ARIADNE_TESTING_PROVE(satisfaction_trace(f, v).empty());
+        ARIADNE_TESTING_PROVE(robustness_trace(f, v).empty());
+        Bool rejected = false;
+        try { (void)satisfies(f, s, 0); } catch (const std::invalid_argument&) { rejected = true; }
+        ARIADNE_TESTING_PROVE(rejected);
+        s.append(0, {FloatDPApproximation(1, dp)});
+        v.append(0, {FloatDPBounds(1, dp)});
+        ARIADNE_TESTING_PROVE(satisfies(f, s, 0));
+        ARIADNE_TESTING_PROVE(definitely(satisfies(f, v, 0)));
+        ARIADNE_TESTING_PROVE(satisfies(U(p, p, {0, 0}), s, 0));
+        ARIADNE_TESTING_PROVE(satisfaction_trace(f, s).size() == 1);
+        ARIADNE_TESTING_PROVE(robustness_trace(f, v).size() == 1);
+    }
     void test_classical() {
         RealVariable x("x");
         STLSampledSignal s(RealSpace({x}));
@@ -116,6 +138,7 @@ class Fixture : public Ariadne::Testing::ContextFixture {
 int main(int argc, char** argv) {
     ARIADNE_TESTING_SUITE("test_monitor");
     ARIADNE_TESTING_ADD_TEST(Fixture, test_classical);
+    ARIADNE_TESTING_ADD_TEST(Fixture, test_empty_and_singleton);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_until);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_irregular_and_incomplete);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_validated);

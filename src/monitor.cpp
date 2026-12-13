@@ -90,7 +90,8 @@ class SampleMonitor {
         const auto& t = _signal.time(i);
         const Rational begin = t + f.interval().lower();
         const Rational end = t + f.interval().upper();
-        for (SizeType j = i; j < _signal.size() && _signal.time(j) <= end; ++j) {
+        for (SizeType j = i; j < _signal.size(); ++j) {
+            if (_signal.time(j) > end) { break; }
             if (_signal.time(j) < begin) { continue; }
             const auto v = evaluate(f.child(0), j);
             r = globally ? conjunction(r, v) : disjunction(r, v);
@@ -105,7 +106,8 @@ class SampleMonitor {
         const Rational begin = t + f.interval().lower();
         const Rational end = t + f.interval().upper();
         // Inclusive prefix [t, witness], matching the safety-at-arrival convention.
-        for (SizeType j = i; j < _signal.size() && _signal.time(j) <= end; ++j) {
+        for (SizeType j = i; j < _signal.size(); ++j) {
+            if (_signal.time(j) > end) { break; }
             auto a = evaluate(f.child(0), j);
             if (dual) { a = negation(a); }
             prefix = conjunction(prefix, a);
@@ -151,7 +153,8 @@ class SampleMonitor {
     std::vector<Truth> truths(const STLFormula& f) {
         std::vector<Truth> result;
         const Rational h = f.horizon();
-        for (SizeType i = 0; i < _signal.size() && _signal.time(i) + h <= _signal.time(_signal.size() - 1); ++i) {
+        for (SizeType i = 0; i < _signal.size(); ++i) {
+            if (_signal.time(i) + h > _signal.time(_signal.size() - 1)) { break; }
             result.push_back(evaluate(f, i).satisfaction);
         }
         return result;
@@ -159,7 +162,8 @@ class SampleMonitor {
     std::vector<X> margins(const STLFormula& f) {
         std::vector<X> result;
         const Rational h = f.horizon();
-        for (SizeType i = 0; i < _signal.size() && _signal.time(i) + h <= _signal.time(_signal.size() - 1); ++i) {
+        for (SizeType i = 0; i < _signal.size(); ++i) {
+            if (_signal.time(i) + h > _signal.time(_signal.size() - 1)) { break; }
             result.push_back(evaluate(f, i).margin);
         }
         return result;
