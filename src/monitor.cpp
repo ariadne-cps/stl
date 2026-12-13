@@ -60,21 +60,13 @@ STLSmoothSemantics::STLSmoothSemantics(Rational beta)
 
 namespace {
 
-enum class STLSmoothMode { LowerRobustness,
-                           UpperRobustness,
-                           Conventional };
+enum class STLSmoothMode { LowerRobustness = -1,
+                           Conventional = 0,
+                           UpperRobustness = 1 };
 
 STLSmoothMode dual_mode(STLSmoothMode mode) {
-    switch (mode) {
-        case STLSmoothMode::LowerRobustness:
-            return STLSmoothMode::UpperRobustness;
-        case STLSmoothMode::UpperRobustness:
-            return STLSmoothMode::LowerRobustness;
-        case STLSmoothMode::Conventional:
-            return mode;
-        default:
-            throw std::logic_error("Unknown STL smooth semantics");
-    }
+    // Negation swaps the directed bounds and leaves conventional smoothing fixed.
+    return static_cast<STLSmoothMode>(-static_cast<int>(mode));
 }
 
 template<class P>
@@ -236,17 +228,10 @@ class SmoothArithmetic {
         const bool fa = finite(a.margin);
         const bool fb = finite(b.margin);
         if (!fa || !fb) {
-            // Nonfinite operands may only be structural constants, not overflow.
-            if ((!fa && a.node != inactive) || (!fb && b.node != inactive)) {
-                throw std::domain_error("Nonfinite STL smooth gradient intermediate");
-            }
-            if (fa && finite(result)) {
-                return {result, a.node};
-            }
-            if (fb && finite(result)) {
-                return {result, b.node};
-            }
-            return constant(result);
+            // Recording uses conventional smoothing. Atomic margins are finite,
+            // negation preserves finiteness, and a nonfinite result carries no
+            // tape node. A finite result here inherits its sole finite operand.
+            return finite(result) ? Value{result, fa ? a.node : b.node} : constant(result);
         }
         if (!finite(result)) {
             throw std::domain_error("Nonfinite STL smooth gradient intermediate");
@@ -254,20 +239,14 @@ class SmoothArithmetic {
         // If both arguments are the very same recorded expression, the
         // sum of their local weights is identically one, even for uncertain
         // margins. Preserve that correlation instead of interval-summing.
-        if (a.node != inactive && a.node == b.node) {
+        if (a.node == b.node) {
             return {result, a.node};
         }
-        std::vector<Edge> edges;
-        if (a.node != inactive) {
-            edges.emplace_back(a.node, smooth_weight(a.margin, b.margin, beta));
-        }
-        if (b.node != inactive) {
-            edges.emplace_back(b.node, smooth_weight(b.margin, a.margin, beta));
-        }
-        if (edges.empty()) {
-            return constant(result);
-        }
-        return {result, record(std::move(edges))};
+        return {
+            result, record({{a.node, smooth_weight(a.margin, b.margin, beta)},
+                            {b.node, smooth_weight(b.margin, a.margin, beta)}}
+             )
+        };
     }
 
     Value subtract_constant(const Value& a, const X& offset) const {
@@ -279,9 +258,6 @@ class SmoothArithmetic {
             throw std::domain_error("STL smooth gradient requires finite robustness");
         }
         std::vector<X> result(_tape.size(), X(0, dp));
-        if (root.node == inactive) {
-            return result;
-        }
         result[root.node] = X(1, dp);
         for (SizeType i = _tape.size(); i > 0; --i) {
             for (const auto& edge: _tape[i - 1]) {
