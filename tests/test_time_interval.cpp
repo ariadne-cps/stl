@@ -45,9 +45,13 @@ class Fixture : public Ariadne::Testing::ContextFixture {
         ARIADNE_TESTING_PROVE(STLTimeInterval(2, 2).contains(2));
     }
     void test_invalid() {
-        for (const auto& endpoints: std::vector<std::pair<int, int>>{
-                 {-1, 0},
-                 { 2, 1}
+        for (const auto& endpoints: std::vector<std::pair<Rational, Rational>>{
+                 {             -1,               0},
+                 {              2,               1},
+                 {-Rational::inf(),               1},
+                 {              0, Rational::inf()},
+                 {Rational::nan(),               1},
+                 {              0, Rational::nan()}
         }) {
             Bool rejected = false;
             try {
