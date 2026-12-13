@@ -186,6 +186,34 @@ class Fixture : public Ariadne::Testing::ContextFixture {
         try { (void)STLSmoothSemantics(Rational(0)); } catch (const std::invalid_argument&) { rejected = true; }
         ARIADNE_TESTING_PROVE(rejected);
     }
+    void test_extreme_scaled_difference() {
+        RealVariable x("x");
+        RealSpace sp({x});
+        const Rational magnitude = pow(Rational(2), Int(1023));
+        const STLSmoothSemantics semantics(pow(Rational(2), Int(-1022)));
+        STLSampledSignal a(sp);
+        ValidatedSTLSampledSignal v(sp);
+        a.append(0, {FloatDPApproximation(-magnitude, dp)});
+        a.append(1, {FloatDPApproximation(magnitude, dp)});
+        v.append(0, {FloatDPBounds(-magnitude, dp)});
+        v.append(1, {FloatDPBounds(magnitude, dp)});
+        const auto p = predicate(RealExpression(x) >= 0);
+        const double expected = 1.0 + std::log1p(std::exp(-4.0)) / 2.0;
+        const auto reference = FloatDPBounds(1, dp) + softplus(FloatDPBounds(-4, dp)) / FloatDPBounds(2, dp);
+        for (const auto& f : {F(p, {0, 1}), G(p, {0, 1})}) {
+            const bool maximum = f.kind() == STLFormulaKind::Eventually;
+            const auto value = robustness(f, a, 0, semantics) / FloatDPApproximation(magnitude, dp);
+            const auto bounds = robustness(f, v, 0, semantics) / FloatDPBounds(magnitude, dp);
+            const auto target = maximum ? reference : -reference;
+            const double expected_signed = maximum ? expected : -expected;
+            ARIADNE_TESTING_PROVE(std::abs(value.raw().get_d() - expected_signed) < 1e-12);
+            ARIADNE_TESTING_PROVE(bounds.lower_raw() <= target.lower_raw());
+            ARIADNE_TESTING_PROVE(bounds.upper_raw() >= target.upper_raw());
+            ARIADNE_TESTING_PROVE(std::abs(bounds.lower_raw().get_d() - expected_signed) < 1e-12);
+            ARIADNE_TESTING_PROVE(std::abs(bounds.upper_raw().get_d() - expected_signed) < 1e-12);
+        }
+    }
+
 };
 
 int main(int argc, char** argv) {
@@ -194,5 +222,6 @@ int main(int argc, char** argv) {
     ARIADNE_TESTING_ADD_TEST(Fixture, test_bounds_and_duality);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_uncertainty_and_stability);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_continuous_grid);
+    ARIADNE_TESTING_ADD_TEST(Fixture, test_extreme_scaled_difference);
     return ARIADNE_TESTING_RUN_TESTS_WITH_ARGS(argc, argv);
 }

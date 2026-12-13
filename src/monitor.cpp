@@ -103,6 +103,29 @@ void check_margin(const X& x) {
     }
 }
 
+// Subtract first for like-signed operands, retaining accuracy near a tie.
+// For opposite signs, scale before subtraction: the unscaled difference
+// may overflow even though its product with a small beta is representable.
+template<class X>
+X scaled_difference(const FloatDP& a, const FloatDP& b, const X& beta) {
+    if ((a < 0 && b > 0) || (a > 0 && b < 0)) {
+        return beta * X(a) - beta * X(b);
+    }
+    return beta * (X(a) - X(b));
+}
+
+// Evaluate a binary softmax weight using the monotonicity in each margin.
+template<class X>
+X smooth_weight(const X& a, const X& b, const X& beta) {
+    if constexpr (Same<X, FloatDPApproximation>) {
+        return sigmoid(scaled_difference(a.raw(), b.raw(), beta));
+    } else {
+        const X lower = sigmoid(scaled_difference(a.lower_raw(), b.upper_raw(), beta));
+        const X upper = sigmoid(scaled_difference(a.upper_raw(), b.lower_raw(), beta));
+        return X(lower.lower_raw(), upper.upper_raw());
+    }
+}
+
 // Evaluate a binary log-sum-exp at exact floating endpoints. Translation by
 // the larger endpoint keeps the exponential argument nonpositive.
 template<class X>
@@ -111,7 +134,7 @@ X smooth_max_endpoints(const FloatDP& a, const FloatDP& b, const X& beta) {
     const FloatDP lo = a < b ? a : b;
     // Extended-real identities avoid infinity minus infinity.
     if (is_inf(hi) || is_inf(lo)) { return X(hi); }
-    return X(hi) + softplus(beta * (X(lo) - X(hi))) / beta;
+    return X(hi) + softplus(scaled_difference(lo, hi, beta)) / beta;
 }
 
 template<class X>
@@ -191,12 +214,16 @@ class SmoothArithmetic {
             return constant(result);
         }
         if (!finite(result)) { throw std::domain_error("Nonfinite STL smooth gradient intermediate"); }
+        // If both arguments are the very same recorded expression, the
+        // sum of their local weights is identically one, even for uncertain
+        // margins. Preserve that correlation instead of interval-summing.
+        if (a.node != inactive && a.node == b.node) { return {result, a.node}; }
         std::vector<Edge> edges;
         if (a.node != inactive) {
-            edges.emplace_back(a.node, sigmoid(beta * (a.margin - b.margin)));
+            edges.emplace_back(a.node, smooth_weight(a.margin, b.margin, beta));
         }
         if (b.node != inactive) {
-            edges.emplace_back(b.node, sigmoid(beta * (b.margin - a.margin)));
+            edges.emplace_back(b.node, smooth_weight(b.margin, a.margin, beta));
         }
         if (edges.empty()) { return constant(result); }
         return {result, record(std::move(edges))};

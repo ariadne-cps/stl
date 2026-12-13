@@ -184,6 +184,53 @@ class Fixture : public Ariadne::Testing::ContextFixture {
         catch (const std::runtime_error&) { rejected = true; }
         ARIADNE_TESTING_PROVE(rejected);
     }
+    void test_extreme_scaled_difference() {
+        RealVariable x("x");
+        RealSpace sp({x});
+        // Opposite exact powers of two: the difference is 2^1024,
+        // beyond FloatDP, but its product with beta is exactly four.
+        const Rational magnitude = pow(Rational(2), Int(1023));
+        const STLSmoothSemantics semantics(pow(Rational(2), Int(-1022)));
+        STLSampledSignal a(sp);
+        ValidatedSTLSampledSignal v(sp);
+        a.append(0, {FloatDPApproximation(-magnitude, dp)});
+        a.append(1, {FloatDPApproximation(magnitude, dp)});
+        v.append(0, {FloatDPBounds(-magnitude, dp)});
+        v.append(1, {FloatDPBounds(magnitude, dp)});
+        const auto p = predicate(RealExpression(x) >= 0);
+        const double small_weight = 1.0 / (1.0 + std::exp(4.0));
+        for (const auto& f : {F(p, {0, 1}), G(p, {0, 1})}) {
+            const bool maximum = f.kind() == STLFormulaKind::Eventually;
+            const auto g = robustness_gradient(f, a, 0, semantics);
+            const auto enclosure = robustness_gradient(f, v, 0, semantics);
+            ARIADNE_TESTING_PROVE(g.size() == 2);
+            ARIADNE_TESTING_PROVE(enclosure.size() == 2);
+            for (SizeType i = 0; i < g.size(); ++i) {
+                const bool small = maximum ? i == 0 : i == 1;
+                const double expected = small ? small_weight : 1.0 - small_weight;
+                const auto exact = sigmoid(FloatDPBounds(small ? -4 : 4, dp));
+                ARIADNE_TESTING_PROVE(std::abs(g[i].second[0].raw().get_d() - expected) < 1e-12);
+                ARIADNE_TESTING_PROVE(enclosure[i].second[0].lower_raw() <= exact.lower_raw());
+                ARIADNE_TESTING_PROVE(enclosure[i].second[0].upper_raw() >= exact.upper_raw());
+                ARIADNE_TESTING_PROVE(std::abs(enclosure[i].second[0].lower_raw().get_d() - expected) < 1e-12);
+                ARIADNE_TESTING_PROVE(std::abs(enclosure[i].second[0].upper_raw().get_d() - expected) < 1e-12);
+            }
+        }
+    }
+
+    void test_shared_uncertain_adjoint() {
+        RealVariable x("x");
+        ValidatedSTLSampledSignal signal(RealSpace({x}));
+        signal.append(0, {FloatDPBounds(-10, 10, dp)});
+        auto f = predicate(RealExpression(x) >= 0);
+        // Every duplicated soft maximum adds log(2)/beta to its input.
+        // Its derivative is identically one, regardless of state uncertainty.
+        for (int i = 0; i < 20; ++i) { f = f || f; }
+        const auto g = robustness_gradient(f, signal, 0, STLSmoothSemantics(1));
+        ARIADNE_TESTING_PROVE(g.size() == 1);
+        ARIADNE_TESTING_EXPECT_SAME(g[0].second[0], FloatDPBounds(1, dp));
+    }
+
 };
 
 int main(int argc, char** argv) {
@@ -192,5 +239,7 @@ int main(int argc, char** argv) {
     ARIADNE_TESTING_ADD_TEST(Fixture, test_temporal_weights);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_finite_differences);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_validated_uncertainty_and_continuous_grid);
+    ARIADNE_TESTING_ADD_TEST(Fixture, test_extreme_scaled_difference);
+    ARIADNE_TESTING_ADD_TEST(Fixture, test_shared_uncertain_adjoint);
     return ARIADNE_TESTING_RUN_TESTS_WITH_ARGS(argc, argv);
 }
