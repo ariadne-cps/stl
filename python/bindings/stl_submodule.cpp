@@ -202,7 +202,7 @@ void stl_submodule(py::module& m) {
         .value("Less", STLComparison::Less).value("LessEqual", STLComparison::LessEqual)
         .value("Greater", STLComparison::Greater).value("GreaterEqual", STLComparison::GreaterEqual);
     py::enum_<STLFormulaKind>(m, "STLFormulaKind")
-        .value("True", STLFormulaKind::True).value("False", STLFormulaKind::False)
+        .value("TrueConstant", STLFormulaKind::TrueConstant).value("FalseConstant", STLFormulaKind::FalseConstant)
         .value("Atom", STLFormulaKind::Atom).value("Not", STLFormulaKind::Not)
         .value("And", STLFormulaKind::And).value("Or", STLFormulaKind::Or)
         .value("Always", STLFormulaKind::Always).value("Eventually", STLFormulaKind::Eventually)

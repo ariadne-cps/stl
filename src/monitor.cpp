@@ -120,8 +120,8 @@ class SampleMonitor {
 
     Result compute(const STLFormula& f, SizeType i) {
         switch (f.kind()) {
-            case STLFormulaKind::True: return constant(true);
-            case STLFormulaKind::False: return constant(false);
+            case STLFormulaKind::TrueConstant: return constant(true);
+            case STLFormulaKind::FalseConstant: return constant(false);
             case STLFormulaKind::Atom: return atom(f.atomic_predicate(), i);
             case STLFormulaKind::Not: return negation(evaluate(f.child(0), i));
             case STLFormulaKind::And: return conjunction(evaluate(f.child(0), i), evaluate(f.child(1), i));

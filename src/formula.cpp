@@ -40,7 +40,7 @@ struct STLFormula::Node {
 
 STLFormula::STLFormula(std::shared_ptr<const Node> node) : _node(std::move(node)) {}
 STLFormula::STLFormula(Bool value)
-    : STLFormula(std::make_shared<Node>(Node{value ? STLFormulaKind::True : STLFormulaKind::False, {}, {}, {}})) {}
+    : STLFormula(std::make_shared<Node>(Node{value ? STLFormulaKind::TrueConstant : STLFormulaKind::FalseConstant, {}, {}, {}})) {}
 STLFormula::STLFormula(const STLAtomicPredicate& atom)
     : STLFormula(std::make_shared<Node>(Node{STLFormulaKind::Atom, atom, {}, {}})) {}
 STLFormula STLFormula::unary(STLFormulaKind kind, const STLFormula& a, std::optional<STLTimeInterval> interval) {
@@ -92,8 +92,8 @@ Bool temporal(STLFormulaKind k) {
 }
 STLFormula nnf(const STLFormula& f, Bool negated) {
     switch (f.kind()) {
-        case STLFormulaKind::True: return negated ? falsity() : truth();
-        case STLFormulaKind::False: return negated ? truth() : falsity();
+        case STLFormulaKind::TrueConstant: return negated ? falsity() : truth();
+        case STLFormulaKind::FalseConstant: return negated ? truth() : falsity();
         case STLFormulaKind::Atom: return negated ? predicate(f.atomic_predicate().complement()) : f;
         case STLFormulaKind::Not: return nnf(f.child(0), !negated);
         case STLFormulaKind::And: return negated ? nnf(f.child(0), true) || nnf(f.child(1), true)
@@ -123,8 +123,8 @@ Bool identical(const STLFormula& a, const STLFormula& b) {
 STLFormula negation_normal_form(const STLFormula& f) { return nnf(f, false); }
 std::ostream& operator<<(std::ostream& os, const STLFormula& f) {
     switch (f.kind()) {
-        case STLFormulaKind::True: return os << "true";
-        case STLFormulaKind::False: return os << "false";
+        case STLFormulaKind::TrueConstant: return os << "true";
+        case STLFormulaKind::FalseConstant: return os << "false";
         case STLFormulaKind::Atom: return os << f.atomic_predicate();
         case STLFormulaKind::Not: return os << "!(" << f.child(0) << ')';
         case STLFormulaKind::And: return os << '(' << f.child(0) << " && " << f.child(1) << ')';

@@ -56,3 +56,10 @@ def test_continuous_signal_interface():
     assert signal.evaluate(1).dimension() == 1
     with pytest.raises(ValueError):
         signal.evaluate(3)
+
+
+def test_constant_formula_kinds():
+    assert truth().kind() == STLFormulaKind.TrueConstant
+    assert falsity().kind() == STLFormulaKind.FalseConstant
+    assert identical(negation_normal_form(~truth()), falsity())
+    assert identical(negation_normal_form(~falsity()), truth())

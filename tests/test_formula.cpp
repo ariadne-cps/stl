@@ -36,6 +36,12 @@ using namespace Ariadne;
 class Fixture : public Ariadne::Testing::ContextFixture {
   public:
     explicit Fixture(Ariadne::Testing::Context& context) : ContextFixture(context) {}
+    void test_constants() {
+        ARIADNE_TESTING_PROVE(truth().kind() == STLFormulaKind::TrueConstant);
+        ARIADNE_TESTING_PROVE(falsity().kind() == STLFormulaKind::FalseConstant);
+        ARIADNE_TESTING_PROVE(identical(negation_normal_form(!truth()), falsity()));
+        ARIADNE_TESTING_PROVE(identical(negation_normal_form(!falsity()), truth()));
+    }
     void test_operators() {
         RealVariable x("x");
         auto a = predicate(RealExpression(x) > 0);
@@ -64,6 +70,7 @@ class Fixture : public Ariadne::Testing::ContextFixture {
 };
 int main(int argc, char** argv) {
     ARIADNE_TESTING_SUITE("test_formula");
+    ARIADNE_TESTING_ADD_TEST(Fixture, test_constants);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_operators);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_normal_form);
     return ARIADNE_TESTING_RUN_TESTS_WITH_ARGS(argc, argv);
