@@ -60,10 +60,28 @@ class Fixture : public Ariadne::Testing::ContextFixture {
         }
         ARIADNE_TESTING_PROVE(rejected);
     }
+    void test_positional_representation() {
+        const RealVariable x("x");
+        const RealSpace space({x});
+        const auto function = make_function(space, RealExpression(x));
+        const STLAtomicPredicate predicate(function, STLComparison::Less);
+
+        ARIADNE_TESTING_PROVE(predicate.variables().empty());
+        ARIADNE_TESTING_PROVE(identical(predicate.complement(), STLAtomicPredicate(function, STLComparison::GreaterEqual)));
+        ARIADNE_TESTING_PROVE(identical(predicate, STLAtomicPredicate(function, STLComparison::Less)));
+        ARIADNE_TESTING_PROVE(!identical(predicate, STLAtomicPredicate(make_function(space, RealExpression(x) + 1), STLComparison::Less)));
+        ARIADNE_TESTING_PROVE(!identical(predicate, STLAtomicPredicate(RealExpression(x), STLComparison::Less)));
+
+        std::ostringstream printed, expected;
+        printed << predicate;
+        expected << '(' << function << " < 0)";
+        ARIADNE_TESTING_PROVE(printed.str() == expected.str());
+    }
 };
 int main(int argc, char** argv) {
     ARIADNE_TESTING_SUITE("test_predicate");
     ARIADNE_TESTING_ADD_TEST(Fixture, test_symbolic);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_functional);
+    ARIADNE_TESTING_ADD_TEST(Fixture, test_positional_representation);
     return ARIADNE_TESTING_RUN_TESTS_WITH_ARGS(argc, argv);
 }
