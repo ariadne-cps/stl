@@ -234,7 +234,7 @@ class Fixture : public Ariadne::Testing::ContextFixture {
             ++calls;
             return evaluator(k);
         });
-        for (const int k : {1, 5}) {
+        for (const int k: {1, 5}) {
             rejected = false;
             try {
                 (void)signal.evaluate(Integer(k));
@@ -280,7 +280,6 @@ class Fixture : public Ariadne::Testing::ContextFixture {
                 return stl_compact_set(FloatDPExactBox{FloatDPExactInterval(v, v), FloatDPExactInterval(v, v)});
             });
     }
-
 };
 int main(int argc, char** argv) {
     ARIADNE_TESTING_SUITE("test_signal");
