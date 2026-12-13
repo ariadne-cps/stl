@@ -27,6 +27,9 @@
 
 #include "stl/signal.hpp"
 
+// Function overload resolution on MSVC requires complete TaylorModel types.
+#include "function/taylor_model.hpp"
+
 #include <stdexcept>
 
 namespace Ariadne {

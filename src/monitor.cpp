@@ -66,8 +66,8 @@ class SampleMonitor {
     std::map<const STLAtomicPredicate*, EffectiveScalarMultivariateFunction> _functions;
 
     static Result constant(Bool value) {
-        const FloatDP inf = FloatDP::inf(dp);
-        return {Truth(value), X(value ? inf : -inf)};
+        const FloatDP infinity = FloatDP::inf(dp);
+        return {Truth(value), X(value ? infinity : -infinity)};
     }
     static Result negation(const Result& a) { return {!a.satisfaction, -a.margin}; }
     static Result conjunction(const Result& a, const Result& b) {
