@@ -1,0 +1,17 @@
+Standalone Ariadne STL tutorial.
+
+Build after installing ariadne-stl:
+
+    mkdir build && cd build
+    cmake .. -DCMAKE_PREFIX_PATH=/path/to/install
+    cmake --build .
+    ./tutorial_stl
+
+The Python version uses the installed pyariadne_stl module:
+
+    python3 tutorial_stl.py
+
+Both versions construct a bounded reach-avoid specification and monitor
+the same illustrative sampled trajectory using qualitative satisfaction
+and quantitative robustness. This is not a continuous-time safety proof
+or a solution of a specific dynamical system.

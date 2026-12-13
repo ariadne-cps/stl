@@ -1,5 +1,5 @@
 /***************************************************************************
- *            tutorials/tutorial_stl/tutorial_stl.cpp
+ *            tutorial/tutorial_stl.cpp
  *
  *  Copyright  2026  Luca Geretti
  ****************************************************************************/
@@ -21,7 +21,7 @@
  *  along with Ariadne STL. If not, see <https://www.gnu.org/licenses/>.
  */
 
-/** @file tutorials/tutorial_stl/tutorial_stl.cpp
+/** @file tutorial/tutorial_stl.cpp
  *  @brief Construct and monitor a sampled reach-avoid specification.
  */
 

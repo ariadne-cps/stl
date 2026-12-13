@@ -89,7 +89,7 @@ jobs:
     - name: Prepare C++ STL Tutorial
       if: matrix.build_type == 'Release'
       shell: pwsh
-      run: cmake -E copy_directory "$env:GITHUB_WORKSPACE/tutorials/tutorial_stl" "${{ runner.workspace }}/tutorial_stl"
+      run: cmake -E copy_directory "$env:GITHUB_WORKSPACE/tutorial" "${{ runner.workspace }}/tutorial_stl"
 
     - name: Check C++ STL Tutorial
       if: matrix.build_type == 'Release'
@@ -106,7 +106,7 @@ jobs:
     - name: Check Python STL Tutorial
       if: matrix.build_type == 'Release'
       shell: pwsh
-      working-directory: ${{ github.workspace }}/python/tutorials
+      working-directory: ${{ github.workspace }}/tutorial
       run: |
         $env:PYTHONPATH = "${{ runner.workspace }}\install\Lib\site-packages"
         $env:PATH = "${{ runner.workspace }}\install\bin;$env:PATH"

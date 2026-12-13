@@ -22,7 +22,7 @@ Ariadne STL is the standalone C++20 Signal Temporal Logic module of [Ariadne](ht
 
 ## Layout and build
 
-Public headers: `include/stl` and `include/ariadne-stl.hpp`; implementations: `src`; C++ tests: `tests`; Python bindings, tests and tutorial: `python`; standalone C++ tutorial: `tutorials/tutorial_stl`.
+Public headers: `include/stl` and `include/ariadne-stl.hpp`; implementations: `src`; C++ tests: `tests`; Python bindings and tests: `python`; standalone C++ and Python tutorials: `tutorial/`.
 
 ```bash
 git clone --recurse-submodules https://github.com/ariadne-cps/stl.git
