@@ -102,16 +102,18 @@ def test_smooth_robustness():
     for t in range(3):
         approximate.append(t, FloatDPApproximationVector([0], dp))
         validated.append(t, FloatDPBoundsVector([0], dp))
-    lower = STLSmoothMonitorOptions(1, STLSmoothMode.LowerRobustness)
-    upper = STLSmoothMonitorOptions(1, STLSmoothMode.UpperRobustness)
-    conventional = STLSmoothMonitorOptions(1, STLSmoothMode.Conventional)
+    options = STLSmoothMonitorOptions(1)
     f = F(p, (0, 2))
-    assert abs(smooth_robustness(f, approximate, 0, lower).raw().get_d()) < 1e-12
-    assert smooth_robustness(f, approximate, 0, upper).raw().get_d() == pytest.approx(math.log(3))
-    assert smooth_robustness(G(p, (0, 2)), approximate, 0, conventional).raw().get_d() == pytest.approx(-math.log(3))
-    result = smooth_robustness(f, validated, 0, upper)
-    assert 1.09 < result.lower().raw().get_d() <= result.upper().raw().get_d() < 1.10
-    assert len(smooth_robustness_trace(F(p, (0, 1)), validated, lower)) == 2
+    g = G(p, (0, 2))
+    assert smooth_robustness(f, approximate, 0, options).raw().get_d() == pytest.approx(math.log(3))
+    assert smooth_robustness(g, approximate, 0, options).raw().get_d() == pytest.approx(-math.log(3))
+    result_f = smooth_robustness(f, validated, 0, options)
+    result_g = smooth_robustness(g, validated, 0, options)
+    assert -1e-12 < result_f.lower().raw().get_d() <= 0
+    assert result_f.upper().raw().get_d() == pytest.approx(math.log(3))
+    assert result_g.lower().raw().get_d() == pytest.approx(-math.log(3))
+    assert 0 <= result_g.upper().raw().get_d() < 1e-12
+    assert len(smooth_robustness_trace(F(p, (0, 1)), validated, options)) == 2
     with pytest.raises(ValueError):
         STLSmoothMonitorOptions(0)
     with pytest.raises(ValueError):
@@ -132,10 +134,10 @@ def test_smooth_continuous_grid():
     validated = ValidatedContinuousTimeSignal(space, (0, 2),
         lambda t: state_box(), lambda interval: state_box())
     grid = STLContinuousMonitorOptions(Rational(1, 2), 1000)
-    smooth = STLSmoothMonitorOptions(1, STLSmoothMode.UpperRobustness)
+    smooth = STLSmoothMonitorOptions(1)
     f = F(p, (0, 1))
     value = smooth_robustness(f, approximate, 0, smooth, grid)
     assert value.raw().get_d() == pytest.approx(1 + math.log(3))
     result = smooth_robustness(f, validated, (0, 1), smooth, grid)
-    assert 2.09 < result.lower().raw().get_d() < 2.10
+    assert 1 - 1e-12 < result.lower().raw().get_d() <= 1
     assert 3.09 < result.upper().raw().get_d() < 3.10

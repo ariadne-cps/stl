@@ -36,22 +36,19 @@
 
 namespace Ariadne {
 
-STLSmoothMonitorOptions::STLSmoothMonitorOptions(Rational beta, STLSmoothMode mode)
-    : _beta(beta), _mode(mode) {
+STLSmoothMonitorOptions::STLSmoothMonitorOptions(Rational beta)
+    : _beta(beta) {
     if (!is_finite(beta) || beta <= 0) { throw std::invalid_argument("STL smoothing requires finite positive beta"); }
     const FloatDPBounds b(beta, dp);
     if (!is_finite(b.upper_raw()) || b.lower_raw() <= 0) {
         throw std::invalid_argument("STL smoothing beta is outside the positive FloatDP range");
     }
-    switch (mode) {
-        case STLSmoothMode::LowerRobustness:
-        case STLSmoothMode::UpperRobustness:
-        case STLSmoothMode::Conventional: break;
-        default: throw std::invalid_argument("Unknown STL smooth semantics");
-    }
 }
 
 namespace {
+
+// Internal semantics; the public paradigm determines the returned quantity.
+enum class STLSmoothMode { LowerRobustness, UpperRobustness, Conventional };
 
 STLSmoothMode dual_mode(STLSmoothMode mode) {
     switch (mode) {
@@ -153,7 +150,6 @@ class SmoothMonitor {
     using Signal = std::conditional_t<Continuous, ContinuousTimeSignalInterface<P>, SampledSignalInterface<P>>;
     const Signal& _signal;
     X _beta;
-    STLSmoothMode _mode;
     Rational _step;
     SizeType _remaining;
     std::map<const void*, std::map<STLSmoothMode, std::map<SmoothTimeWindow, X, SmoothTimeLess>>> _cache;
@@ -264,12 +260,24 @@ class SmoothMonitor {
         return table.emplace(t, value).first->second;
     }
 
+    X result(const STLFormula& f, const SmoothTimeWindow& t) {
+        if constexpr (Same<P, ApproximateTag>) {
+            return evaluate(f, t, STLSmoothMode::Conventional);
+        } else {
+            const X lower = evaluate(f, t, STLSmoothMode::LowerRobustness);
+            const X upper = evaluate(f, t, STLSmoothMode::UpperRobustness);
+            const X enclosure(lower.lower_raw(), upper.upper_raw());
+            check_margin(enclosure);
+            return enclosure;
+        }
+    }
+
   public:
     SmoothMonitor(const Signal& signal, const STLSmoothMonitorOptions& options)
-        : _signal(signal), _beta(options.beta(), dp), _mode(options.mode()), _step(1),
+        : _signal(signal), _beta(options.beta(), dp), _step(1),
           _remaining(std::numeric_limits<SizeType>::max()) {}
     SmoothMonitor(const Signal& signal, const STLSmoothMonitorOptions& options, const STLContinuousMonitorOptions& grid)
-        : _signal(signal), _beta(options.beta(), dp), _mode(options.mode()), _step(grid.maximum_step()),
+        : _signal(signal), _beta(options.beta(), dp), _step(grid.maximum_step()),
           _remaining(grid.maximum_evaluations()) {}
 
     X at(const STLFormula& f, const SmoothTimeWindow& t) {
@@ -290,7 +298,7 @@ class SmoothMonitor {
                 throw std::invalid_argument("Insufficient sampled signal horizon for STL formula");
             }
         }
-        return evaluate(f, t, _mode);
+        return result(f, t);
     }
 
     std::vector<X> trace(const STLFormula& f) {
@@ -299,7 +307,7 @@ class SmoothMonitor {
         for (SizeType i = 0; i < _signal.size(); ++i) {
             const Rational t = _signal.time(i);
             if (t + horizon > _signal.time(_signal.size() - 1)) { break; }
-            values.push_back(evaluate(f, {t, t}, _mode));
+            values.push_back(result(f, {t, t}));
         }
         return values;
     }

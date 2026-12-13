@@ -285,16 +285,11 @@ void stl_submodule(py::module& m) {
         }
         return robustness(f, s, exact_time(t), options);
     }, py::arg("formula"), py::arg("signal"), py::arg("time"), py::arg("options") = STLContinuousMonitorOptions());
-    py::enum_<STLSmoothMode>(m, "STLSmoothMode")
-        .value("LowerRobustness", STLSmoothMode::LowerRobustness)
-        .value("UpperRobustness", STLSmoothMode::UpperRobustness)
-        .value("Conventional", STLSmoothMode::Conventional);
     py::class_<STLSmoothMonitorOptions>(m, "STLSmoothMonitorOptions")
-        .def(py::init([](const py::object& beta, STLSmoothMode mode) {
-            return STLSmoothMonitorOptions(exact_time(beta), mode);
-        }), py::arg("beta") = py::cast(Rational(10)), py::arg("mode") = STLSmoothMode::LowerRobustness)
-        .def("beta", &STLSmoothMonitorOptions::beta, py::return_value_policy::copy)
-        .def("mode", &STLSmoothMonitorOptions::mode);
+        .def(py::init([](const py::object& beta) {
+            return STLSmoothMonitorOptions(exact_time(beta));
+        }), py::arg("beta") = py::cast(Rational(10)))
+        .def("beta", &STLSmoothMonitorOptions::beta, py::return_value_policy::copy);
     using ApproximateSampled = SampledSignalInterface<ApproximateTag>;
     using ValidatedSampled = SampledSignalInterface<ValidatedTag>;
     m.def("smooth_robustness", [](const STLFormula& f, const ApproximateSampled& s, const py::object& t, const STLSmoothMonitorOptions& options) {

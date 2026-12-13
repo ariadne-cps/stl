@@ -15,8 +15,8 @@ print(specification)
 print("Sampled satisfaction:", satisfies(specification, signal, 0))
 print("Sampled robustness:", robustness(specification, signal, 0))
 assert satisfies(specification, signal, 0)
-smooth_options = STLSmoothMonitorOptions(10, STLSmoothMode.LowerRobustness)
-print("Sampled smooth lower robustness:", smooth_robustness(specification, signal, 0, smooth_options))
+smooth_options = STLSmoothMonitorOptions(10)
+print("Sampled smooth robustness:", smooth_robustness(specification, signal, 0, smooth_options))
 
 # A separate constant family x(t) in [1,2], enclosed at all times.
 def state_box():
