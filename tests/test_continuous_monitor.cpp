@@ -235,6 +235,51 @@ class Fixture : public Ariadne::Testing::ContextFixture {
         ARIADNE_TESTING_EXPECT_THROWS_MESSAGE(std::invalid_argument, (void)robustness(formula, validated, Rational(-1)), "Insufficient continuous signal horizon");
     }
 
+    void test_short_circuit() {
+        const RealVariable x("x");
+        const RealSpace space({x});
+        SizeType observations = 0;
+        const FunctionalContinuousTimeSignal<ApproximateTag> signal(space, time_range(0, 1),
+            [&observations](const Rational& t) {
+                ++observations;
+                return point_at(t);
+            });
+        const auto positive = predicate(RealExpression(x) > 0);
+        const auto nonnegative = predicate(RealExpression(x) >= 0);
+        const STLContinuousMonitorOptions options(Rational(1, 2));
+        ARIADNE_TESTING_PROVE(!satisfies(G(positive, {0, 1}), signal, Rational(0), options));
+        ARIADNE_TESTING_PROVE(observations == 1u);
+        observations = 0;
+        ARIADNE_TESTING_PROVE(satisfies(F(nonnegative, {0, 1}), signal, Rational(0), options));
+        ARIADNE_TESTING_PROVE(observations == 1u);
+        observations = 0;
+        ARIADNE_TESTING_PROVE(!satisfies(falsity() && positive, signal, Rational(0), options));
+        ARIADNE_TESTING_PROVE(observations == 0u);
+        ARIADNE_TESTING_PROVE(satisfies(truth() || positive, signal, Rational(0), options));
+        ARIADNE_TESTING_PROVE(observations == 0u);
+        ARIADNE_TESTING_PROVE(satisfies(U(nonnegative, truth(), {0, 1}), signal, Rational(0), options));
+        ARIADNE_TESTING_PROVE(observations == 1u);
+        observations = 0;
+        ARIADNE_TESTING_PROVE(!satisfies(R(!nonnegative, falsity(), {0, 1}), signal, Rational(0), options));
+        ARIADNE_TESTING_PROVE(observations == 1u);
+        observations = 0;
+        ARIADNE_TESTING_PROVE(robustness(G(positive, {0, 1}), signal, Rational(0), options).raw() == 0);
+        ARIADNE_TESTING_PROVE(observations == 3u);
+
+        SizeType points = 0, cells = 0;
+        const FunctionalContinuousTimeSignal<ValidatedTag> validated(space, time_range(0, 1),
+            [&points](const Rational& t) {
+                ++points;
+                return t == 0 ? interval_set(-1, 1) : interval_set(-1, -1);
+            }, [&cells](const RationalInterval&) {
+                ++cells;
+                return interval_set(-1, 1);
+            });
+        ARIADNE_TESTING_PROVE(!possibly(satisfies(G(positive, {0, 1}), validated, Rational(0), options)));
+        ARIADNE_TESTING_PROVE(points == 2u);
+        ARIADNE_TESTING_PROVE(cells == 1u);
+    }
+
     void test_shared_continuous_observation() {
         const RealVariable x("x");
         const RealSpace space({x});
@@ -259,6 +304,7 @@ int main(int argc, char** argv) {
     ARIADNE_TESTING_ADD_TEST(Fixture, test_family_uncertainty);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_limits);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_query_validation);
+    ARIADNE_TESTING_ADD_TEST(Fixture, test_short_circuit);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_shared_continuous_observation);
     return ARIADNE_TESTING_RUN_TESTS_WITH_ARGS(argc, argv);
 }

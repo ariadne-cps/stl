@@ -360,6 +360,46 @@ class StandardPolicy {
 };
 
 template<class P>
+class SatisfactionPolicy {
+  public:
+    using X = typename STLSignalTraits<P>::ScalarType;
+    using Value = typename StandardTraits<P>::Truth;
+    static constexpr bool cover_cells = true;
+
+    explicit SatisfactionPolicy(const STLStandardSemantics&) {}
+    static Value constant(Bool value) { return Value(value); }
+    static Value atom(const X& value, Bool strict) { return StandardTraits<P>::classify(value, strict); }
+    static Value negate(const Value& value) { return !value; }
+    static bool decisive(const Value& value, bool minimum) {
+        if constexpr (Same<P, ApproximateTag>) {
+            return minimum ? !value : value;
+        } else {
+            return minimum ? !possibly(value) : definitely(value);
+        }
+    }
+
+    class Aggregate {
+        bool _minimum;
+        Value _value;
+
+      public:
+        Aggregate(const SatisfactionPolicy&, STLSmoothMode, bool minimum)
+            : _minimum(minimum), _value(constant(minimum)) {}
+        void add(const Value& value) {
+            _value = _minimum ? Value(_value && value) : Value(_value || value);
+        }
+        Value result() const { return _value; }
+    };
+
+    static Value prefix_range(const Value& before, const Value& after)
+        requires Same<P, ValidatedTag>
+    {
+        return definitely(after) ? Value(true)
+                                 : (!possibly(before) ? Value(false) : Value(LogicalValue::INDETERMINATE));
+    }
+};
+
+template<class P>
 class SmoothPolicy {
   public:
     using X = typename STLSignalTraits<P>::ScalarType;
@@ -468,14 +508,14 @@ class TimeDomain {
     void visit(const TimeWindow& t, const Rational& begin, const Rational& end, Point point, Cell cell) const {
         if constexpr (Continuous) {
             Rational left = begin;
-            point(left);
+            if (!point(left)) { return; }
             while (left < end) {
                 const Rational next = left + _step;
                 const Rational right = next < end ? next : end;
                 if constexpr (Cells) {
-                    cell(left, right);
+                    if (!cell(left, right)) { return; }
                 }
-                point(right);
+                if (!point(right)) { return; }
                 left = right;
             }
         } else {
@@ -489,7 +529,7 @@ class TimeDomain {
                 if (ts < first) {
                     continue;
                 }
-                point(ts - t.lower);
+                if (!point(ts - t.lower)) { return; }
             }
         }
     }
@@ -547,6 +587,20 @@ class MonitorEngine {
         return value;
     }
 
+    static bool decisive(const Value& value, bool minimum) {
+        if constexpr (requires { Policy::decisive(value, minimum); }) {
+            return Policy::decisive(value, minimum);
+        } else {
+            return false;
+        }
+    }
+
+    Value boolean(const STLFormula& f, const TimeWindow& t, STLSmoothMode mode, bool minimum) {
+        const auto first = evaluate(f.child(0), t, mode);
+        if (decisive(first, minimum)) { return first; }
+        return binary(first, evaluate(f.child(1), t, mode), mode, minimum);
+    }
+
     Value binary(const Value& a, const Value& b, STLSmoothMode mode, bool minimum) {
         typename Policy::Aggregate aggregate(_policy, mode, minimum);
         aggregate.add(a);
@@ -556,7 +610,13 @@ class MonitorEngine {
 
     Value temporal(const STLFormula& f, const TimeWindow& t, STLSmoothMode mode, bool minimum) {
         typename Policy::Aggregate aggregate(_policy, mode, minimum);
-        _time.template visit<cells>(t, f.interval().lower(), f.interval().upper(), [&](const Rational& delay) { aggregate.add(evaluate(f.child(0), shift(t, delay, delay), mode)); }, [&](const Rational& a, const Rational& b) { aggregate.add(evaluate(f.child(0), shift(t, a, b), mode)); });
+        const auto add = [&](const TimeWindow& window) {
+            aggregate.add(evaluate(f.child(0), window, mode));
+            return !decisive(aggregate.result(), minimum);
+        };
+        _time.template visit<cells>(t, f.interval().lower(), f.interval().upper(),
+            [&](const Rational& delay) { return add(shift(t, delay, delay)); },
+            [&](const Rational& a, const Rational& b) { return add(shift(t, a, b)); });
         return aggregate.result();
     }
 
@@ -573,7 +633,15 @@ class MonitorEngine {
         // Cover the inclusive prefix before begin. Count begin itself only
         // once, in the witness traversal.
         _time.template visit<cells>(t, Rational(0), begin, [&](const Rational& d) {
-                if (d < begin) { prefix.add(operand(f.child(0), shift(t, d, d))); } }, [&](const Rational& a, const Rational& b) { prefix.add(operand(f.child(0), shift(t, a, b))); });
+                if (d < begin) { prefix.add(operand(f.child(0), shift(t, d, d))); }
+                return !decisive(prefix.result(), true);
+            }, [&](const Rational& a, const Rational& b) {
+                prefix.add(operand(f.child(0), shift(t, a, b)));
+                return !decisive(prefix.result(), true);
+            });
+        if (decisive(prefix.result(), true)) {
+            return dual ? _policy.negate(answer.result()) : answer.result();
+        }
 
         std::optional<Value> before;
         std::optional<TimeWindow> candidate_cell;
@@ -583,17 +651,25 @@ class MonitorEngine {
                 if constexpr (cells) {
                     if (before) {
                         const auto range = _policy.prefix_range(*before, prefix.result());
-                        answer.add(binary(range, operand(f.child(1), *candidate_cell), inner_mode, true));
+                        if (!decisive(range, true)) {
+                            answer.add(binary(range, operand(f.child(1), *candidate_cell), inner_mode, true));
+                        }
+                        if (decisive(answer.result(), false)) { return false; }
                         before.reset();
                         candidate_cell.reset();
                     }
                 }
-                answer.add(binary(prefix.result(), operand(f.child(1), point), inner_mode, true)); }, [&](const Rational& a, const Rational& b) {
+                if (decisive(prefix.result(), true)) { return false; }
+                answer.add(binary(prefix.result(), operand(f.child(1), point), inner_mode, true));
+                return !decisive(answer.result(), false);
+            }, [&](const Rational& a, const Rational& b) {
                 if constexpr (cells) {
                     before = prefix.result();
                     candidate_cell = shift(t, a, b);
                     prefix.add(operand(f.child(0), *candidate_cell));
-                } });
+                }
+                return true;
+            });
         const Value value = answer.result();
         return dual ? _policy.negate(value) : value;
     }
@@ -610,9 +686,9 @@ class MonitorEngine {
             } else if constexpr (kind == STLFormulaKind::Not) {
                 return _policy.negate(evaluate(f.child(0), t, dual_mode(mode)));
             } else if constexpr (kind == STLFormulaKind::And) {
-                return binary(evaluate(f.child(0), t, mode), evaluate(f.child(1), t, mode), mode, true);
+                return boolean(f, t, mode, true);
             } else if constexpr (kind == STLFormulaKind::Or) {
-                return binary(evaluate(f.child(0), t, mode), evaluate(f.child(1), t, mode), mode, false);
+                return boolean(f, t, mode, false);
             } else if constexpr (kind == STLFormulaKind::Always) {
                 return temporal(f, t, mode, true);
             } else if constexpr (kind == STLFormulaKind::Eventually) {
@@ -729,6 +805,8 @@ class MonitorEngine {
 };
 
 template<class P, bool Continuous>
+using SatisfactionMonitor = MonitorEngine<P, Continuous, SatisfactionPolicy<P>>;
+template<class P, bool Continuous>
 using StandardMonitor = MonitorEngine<P, Continuous, StandardPolicy<P>>;
 template<class P, bool Continuous>
 using SmoothMonitor = MonitorEngine<P, Continuous, SmoothPolicy<P>>;
@@ -736,7 +814,7 @@ using SmoothMonitor = MonitorEngine<P, Continuous, SmoothPolicy<P>>;
 } // namespace
 
 Bool satisfies(const STLFormula& f, const SampledSignalInterface<ApproximateTag>& s, const Rational& t) {
-    return StandardMonitor<ApproximateTag, false>(s, STLStandardSemantics()).at(f, {t, t}).satisfaction;
+    return SatisfactionMonitor<ApproximateTag, false>(s, STLStandardSemantics()).at(f, {t, t});
 }
 FloatDPApproximation robustness(const STLFormula& f, const SampledSignalInterface<ApproximateTag>& s, const Rational& t) {
     return robustness(f, s, t, STLStandardSemantics());
@@ -749,7 +827,7 @@ FloatDPApproximation robustness(const STLFormula& f, const SampledSignalInterfac
 }
 
 Bool satisfies(const STLFormula& f, const ContinuousTimeSignalInterface<ApproximateTag>& s, const Rational& t, const STLContinuousMonitorOptions& grid) {
-    return StandardMonitor<ApproximateTag, true>(s, STLStandardSemantics(), grid).at(f, {t, t}).satisfaction;
+    return SatisfactionMonitor<ApproximateTag, true>(s, STLStandardSemantics(), grid).at(f, {t, t});
 }
 FloatDPApproximation robustness(const STLFormula& f, const ContinuousTimeSignalInterface<ApproximateTag>& s, const Rational& t, const STLContinuousMonitorOptions& grid) {
     return robustness(f, s, t, STLStandardSemantics(), grid);
@@ -762,7 +840,7 @@ FloatDPApproximation robustness(const STLFormula& f, const ContinuousTimeSignalI
 }
 
 ValidatedKleenean satisfies(const STLFormula& f, const SampledSignalInterface<ValidatedTag>& s, const Rational& t) {
-    return StandardMonitor<ValidatedTag, false>(s, STLStandardSemantics()).at(f, {t, t}).satisfaction;
+    return SatisfactionMonitor<ValidatedTag, false>(s, STLStandardSemantics()).at(f, {t, t});
 }
 FloatDPBounds robustness(const STLFormula& f, const SampledSignalInterface<ValidatedTag>& s, const Rational& t) {
     return robustness(f, s, t, STLStandardSemantics());
@@ -779,7 +857,7 @@ FloatDPBounds smooth_robustness_enclosure(const STLFormula& f, const SampledSign
 }
 
 ValidatedKleenean satisfies(const STLFormula& f, const ContinuousTimeSignalInterface<ValidatedTag>& s, const Rational& t, const STLContinuousMonitorOptions& grid) {
-    return StandardMonitor<ValidatedTag, true>(s, STLStandardSemantics(), grid).at(f, {t, t}).satisfaction;
+    return SatisfactionMonitor<ValidatedTag, true>(s, STLStandardSemantics(), grid).at(f, {t, t});
 }
 FloatDPBounds robustness(const STLFormula& f, const ContinuousTimeSignalInterface<ValidatedTag>& s, const Rational& t, const STLContinuousMonitorOptions& grid) {
     return robustness(f, s, t, STLStandardSemantics(), grid);
@@ -796,7 +874,7 @@ FloatDPBounds smooth_robustness_enclosure(const STLFormula& f, const ContinuousT
 }
 
 ValidatedKleenean satisfies(const STLFormula& f, const ContinuousTimeSignalInterface<ValidatedTag>& s, const RationalInterval& t, const STLContinuousMonitorOptions& grid) {
-    return StandardMonitor<ValidatedTag, true>(s, STLStandardSemantics(), grid).at(f, {t.lower_bound(), t.upper_bound()}).satisfaction;
+    return SatisfactionMonitor<ValidatedTag, true>(s, STLStandardSemantics(), grid).at(f, {t.lower_bound(), t.upper_bound()});
 }
 FloatDPBounds robustness(const STLFormula& f, const ContinuousTimeSignalInterface<ValidatedTag>& s, const RationalInterval& t, const STLContinuousMonitorOptions& grid) {
     return robustness(f, s, t, STLStandardSemantics(), grid);
@@ -813,10 +891,10 @@ FloatDPBounds smooth_robustness_enclosure(const STLFormula& f, const ContinuousT
 }
 
 std::vector<Bool> satisfaction_trace(const STLFormula& f, const SampledSignalInterface<ApproximateTag>& s) {
-    StandardMonitor<ApproximateTag, false> monitor(s, STLStandardSemantics());
+    SatisfactionMonitor<ApproximateTag, false> monitor(s, STLStandardSemantics());
     std::vector<Bool> result;
     for (const auto& value: monitor.trace(f)) {
-        result.push_back(value.satisfaction);
+        result.push_back(value);
     }
     return result;
 }
@@ -841,10 +919,10 @@ std::vector<FloatDPApproximation> robustness_trace(const STLFormula& f, const Sa
 }
 
 std::vector<ValidatedKleenean> satisfaction_trace(const STLFormula& f, const SampledSignalInterface<ValidatedTag>& s) {
-    StandardMonitor<ValidatedTag, false> monitor(s, STLStandardSemantics());
+    SatisfactionMonitor<ValidatedTag, false> monitor(s, STLStandardSemantics());
     std::vector<ValidatedKleenean> result;
     for (const auto& value: monitor.trace(f)) {
-        result.push_back(value.satisfaction);
+        result.push_back(value);
     }
     return result;
 }
