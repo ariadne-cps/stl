@@ -493,7 +493,10 @@ class TimeDomain {
             }
             return complete;
         } else {
-            if (allow_partial && _signal.size() == 0) {
+            if (_signal.size() == 0) {
+                if (!allow_partial) {
+                    throw std::invalid_argument("STL evaluation time is not a sample");
+                }
                 return false;
             }
             if (allow_partial && dynamic_cast<const DiscreteTimeSignalInterface<P>*>(&_signal)) {
@@ -516,7 +519,10 @@ class TimeDomain {
             const auto domain = _signal.domain();
             return t.lower >= domain.lower_bound() && t.upper <= domain.upper_bound();
         } else {
-            return _signal.size() != 0 && t.lower >= _signal.time(0) && t.upper <= _signal.time(_signal.size() - 1);
+            if (_signal.size() == 0) {
+                return false;
+            }
+            return t.lower >= _signal.time(0) && t.upper <= _signal.time(_signal.size() - 1);
         }
     }
 
