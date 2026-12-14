@@ -84,8 +84,9 @@ def test_continuous_monitor():
     r = robustness(U(p, p, (0, 1)), validated, 0, options)
     assert r.lower().raw().get_d() == 1
     assert r.upper().raw().get_d() == 2
-    with pytest.raises(ValueError):
-        robustness(G(p, (0, 3)), validated, 0, options)
+    r = robustness(G(p, (0, 3)), validated, 0, options)
+    assert r.lower().raw().get_d() == -float("inf")
+    assert r.upper().raw().get_d() == 2
     with pytest.raises(ValueError):
         STLContinuousMonitorOptions(0)
     with pytest.raises(RuntimeError):
