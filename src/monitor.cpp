@@ -629,7 +629,7 @@ class MonitorEngine {
 
   private:
     static constexpr bool cells = Continuous && Same<P, ValidatedTag> && Policy::cover_cells;
-    static constexpr bool partial = Same<P, ValidatedTag> && Policy::cover_cells;
+    static constexpr bool allow_partial_horizon = Same<P, ValidatedTag> && Policy::cover_cells;
     TimeDomain<P, Continuous> _time;
     Policy _policy;
     struct Leaf {
@@ -648,7 +648,7 @@ class MonitorEngine {
             it = _functions.emplace(&p, p.margin(_time.space())).first;
         }
         const Bool strict = p.comparison() == STLComparison::Less || p.comparison() == STLComparison::Greater;
-        if constexpr (partial) {
+        if constexpr (allow_partial_horizon) {
             if (!_time.observed(t)) {
                 return _policy.unknown();
             }
@@ -689,11 +689,11 @@ class MonitorEngine {
             aggregate.add(evaluate(f.child(0), window, mode));
             return !decisive(aggregate.result(), minimum);
         };
-        _time.template visit<cells, partial>(t, f.interval().lower(), f.interval().upper(),
+        _time.template visit<cells, allow_partial_horizon>(t, f.interval().lower(), f.interval().upper(),
             [&](const Rational& delay) { return add(shift(t, delay, delay)); },
             [&](const Rational& a, const Rational& b) { return add(shift(t, a, b)); },
             [&]() {
-                if constexpr (partial) { aggregate.add(_policy.unknown()); }
+                if constexpr (allow_partial_horizon) { aggregate.add(_policy.unknown()); }
             });
         return aggregate.result();
     }
@@ -710,14 +710,14 @@ class MonitorEngine {
         const Rational end = f.interval().upper();
         // Cover the inclusive prefix before begin. Count begin itself only
         // once, in the witness traversal.
-        _time.template visit<cells, partial>(t, Rational(0), begin, [&](const Rational& d) {
+        _time.template visit<cells, allow_partial_horizon>(t, Rational(0), begin, [&](const Rational& d) {
                 if (d < begin) { prefix.add(operand(f.child(0), shift(t, d, d))); }
                 return !decisive(prefix.result(), true);
             }, [&](const Rational& a, const Rational& b) {
                 prefix.add(operand(f.child(0), shift(t, a, b)));
                 return !decisive(prefix.result(), true);
             }, [&]() {
-                if constexpr (partial) { prefix.add(_policy.unknown()); }
+                if constexpr (allow_partial_horizon) { prefix.add(_policy.unknown()); }
             });
         if (decisive(prefix.result(), true)) {
             return dual ? _policy.negate(answer.result()) : answer.result();
@@ -725,7 +725,7 @@ class MonitorEngine {
 
         std::optional<Value> before;
         std::optional<TimeWindow> candidate_cell;
-        _time.template visit<cells, partial>(t, begin, end, [&](const Rational& d) {
+        _time.template visit<cells, allow_partial_horizon>(t, begin, end, [&](const Rational& d) {
                 const auto point = shift(t, d, d);
                 prefix.add(operand(f.child(0), point));
                 if constexpr (cells) {
@@ -750,7 +750,7 @@ class MonitorEngine {
                 }
                 return true;
             }, [&]() {
-                if constexpr (partial) {
+                if constexpr (allow_partial_horizon) {
                     // Any unobserved witness is constrained by the known
                     // inclusive prefix. This preserves prefix refutation
                     // and one-sided quantitative bounds.
@@ -813,7 +813,7 @@ class MonitorEngine {
     Value at(const STLFormula& f, const TimeWindow& t, STLSmoothMode mode = STLSmoothMode::Conventional) {
         [[maybe_unused]] const bool complete = _time.check_query(f, t, Same<P, ValidatedTag>);
         if constexpr (Same<P, ValidatedTag>) {
-            if constexpr (!partial) {
+            if constexpr (!allow_partial_horizon) {
                 // The finite smooth objective depends on the full grid.
                 if (!complete) { return _policy.unknown(); }
             } else if constexpr (!Continuous) {
