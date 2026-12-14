@@ -232,7 +232,35 @@ class Fixture : public Ariadne::Testing::ContextFixture {
             ARIADNE_TESTING_EXPECT_THROWS_MESSAGE(std::invalid_argument, (void)robustness(formula, oracle, Rational(0)), "Invalid STL continuous signal domain");
             ARIADNE_TESTING_EXPECT_THROWS_MESSAGE(std::invalid_argument, (void)robustness(formula, enclosure_oracle, Rational(0)), "Invalid STL continuous signal domain");
         }
-        ARIADNE_TESTING_EXPECT_THROWS_MESSAGE(std::invalid_argument, (void)robustness(formula, validated, Rational(-1)), "Insufficient continuous signal horizon");
+        const auto unavailable = robustness(formula, validated, Rational(-1));
+        ARIADNE_TESTING_PROVE(unavailable.lower_raw() == -FloatDP::inf(dp));
+        ARIADNE_TESTING_PROVE(unavailable.upper_raw() == FloatDP::inf(dp));
+    }
+
+    void test_partial_validated_horizon() {
+        const RealVariable x("x");
+        const RealSpace space({x});
+        // End at 39, not at a multiple of the monitor step.
+        const ValidatedDomainOracle signal(space, time_range(0, 39));
+        const STLContinuousMonitorOptions options(Rational(10));
+        const auto safe = predicate(RealExpression(x) >= 0);
+        const auto bad_at_end = predicate(RealExpression(x) < 39);
+        const auto goal_at_end = predicate(RealExpression(x) >= 39);
+        const auto unknown = [](const ValidatedKleenean& v) { return !definitely(v) && possibly(v); };
+        ARIADNE_TESTING_PROVE(unknown(satisfies(G(safe, {0, 40}), signal, Rational(0), options)));
+        ARIADNE_TESTING_PROVE(!possibly(satisfies(G(bad_at_end, {0, 40}), signal, Rational(0), options)));
+        ARIADNE_TESTING_PROVE(definitely(satisfies(F(goal_at_end, {0, 40}), signal, Rational(0), options)));
+        ARIADNE_TESTING_PROVE(unknown(satisfies(F(predicate(RealExpression(x) > 40), {0, 40}), signal, Rational(0), options)));
+        ARIADNE_TESTING_PROVE(definitely(satisfies(U(safe, goal_at_end, {0, 40}), signal, Rational(0), options)));
+        ARIADNE_TESTING_PROVE(!possibly(satisfies(U(bad_at_end, truth(), {40, 40}), signal, Rational(0), options)));
+        ARIADNE_TESTING_PROVE(definitely(satisfies(R(!bad_at_end, falsity(), {40, 40}), signal, Rational(0), options)));
+        ARIADNE_TESTING_PROVE(!possibly(satisfies(G(F(goal_at_end, {0, 0}), {0, 40}), signal, Rational(0), options)));
+        ARIADNE_TESTING_PROVE(unknown(satisfies(safe, signal, time_range(38, 40), options)));
+        ARIADNE_TESTING_PROVE(unknown(satisfies(safe, signal, Rational(40), options)));
+        const auto g = robustness(G(bad_at_end, {0, 40}), signal, Rational(0), options);
+        const auto e = robustness(F(goal_at_end, {0, 40}), signal, Rational(0), options);
+        ARIADNE_TESTING_PROVE(g.lower_raw() == -FloatDP::inf(dp) && g.upper_raw() == 0);
+        ARIADNE_TESTING_PROVE(e.lower_raw() == 0 && e.upper_raw() == FloatDP::inf(dp));
     }
 
     void test_short_circuit() {
@@ -304,6 +332,7 @@ int main(int argc, char** argv) {
     ARIADNE_TESTING_ADD_TEST(Fixture, test_family_uncertainty);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_limits);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_query_validation);
+    ARIADNE_TESTING_ADD_TEST(Fixture, test_partial_validated_horizon);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_short_circuit);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_shared_continuous_observation);
     return ARIADNE_TESTING_RUN_TESTS_WITH_ARGS(argc, argv);

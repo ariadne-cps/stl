@@ -168,6 +168,42 @@ class Fixture : public Ariadne::Testing::ContextFixture {
         ARIADNE_TESTING_EXPECT_SAME(robustness(F(strict, {0, 2}), s, 0), FloatDPBounds(2, 3, dp));
         ARIADNE_TESTING_PROVE(satisfaction_trace(nonstrict, s).size() == 3);
     }
+    void test_partial_validated_horizon() {
+        RealVariable x("x");
+        RealSpace sp({x});
+        FunctionalDiscreteTimeSignal<ValidatedTag> steps(sp, Integer(0), 2u,
+            [](const Integer& k) {
+                const FloatDP v(k == 0 ? 1 : -2, dp);
+                return stl_compact_set(FloatDPExactBox{FloatDPExactInterval(v, v)});
+            });
+        ValidatedSTLSampledSignal sampled(sp);
+        sampled.append(0, {FloatDPBounds(1, dp)});
+        sampled.append(1, {FloatDPBounds(-2, dp)});
+        const auto p = predicate(RealExpression(x) > 0);
+        const auto unknown = [](const ValidatedKleenean& v) { return !definitely(v) && possibly(v); };
+        for (const SampledSignalInterface<ValidatedTag>* signal: {static_cast<const SampledSignalInterface<ValidatedTag>*>(&steps),
+                                                               static_cast<const SampledSignalInterface<ValidatedTag>*>(&sampled)}) {
+            ARIADNE_TESTING_PROVE(!possibly(satisfies(G(p, {0, 3}), *signal, 0)));
+            ARIADNE_TESTING_PROVE(definitely(satisfies(F(p, {0, 3}), *signal, 0)));
+            ARIADNE_TESTING_PROVE(unknown(satisfies(G(p, {2, 3}), *signal, 0)));
+            ARIADNE_TESTING_PROVE(unknown(satisfies(F(p, {2, 3}), *signal, 0)));
+            ARIADNE_TESTING_PROVE(!possibly(satisfies(U(p, truth(), {2, 3}), *signal, 0)));
+            ARIADNE_TESTING_PROVE(definitely(satisfies(U(p, p, {0, 3}), *signal, 0)));
+            ARIADNE_TESTING_PROVE(definitely(satisfies(R(!p, falsity(), {2, 3}), *signal, 0)));
+            const auto g = robustness(G(p, {0, 3}), *signal, 0);
+            const auto e = robustness(F(p, {0, 3}), *signal, 0);
+            ARIADNE_TESTING_PROVE(g.lower_raw() == -FloatDP::inf(dp) && g.upper_raw() == -2);
+            ARIADNE_TESTING_PROVE(e.lower_raw() == 1 && e.upper_raw() == FloatDP::inf(dp));
+            const auto smooth = robustness(G(p, {0, 3}), *signal, 0, STLSmoothSemantics(2));
+            ARIADNE_TESTING_PROVE(smooth.lower_raw() == -FloatDP::inf(dp) && smooth.upper_raw() == FloatDP::inf(dp));
+        }
+        ARIADNE_TESTING_PROVE(unknown(satisfies(p, steps, 3)));
+        ARIADNE_TESTING_PROVE(definitely(satisfies(G(p, {Rational(5, 2), Rational(5, 2)}), steps, 0)));
+        ARIADNE_TESTING_PROVE(!possibly(satisfies(F(p, {Rational(5, 2), Rational(5, 2)}), steps, 0)));
+        ARIADNE_TESTING_EXPECT_THROWS(std::invalid_argument, (void)satisfies(p, steps, Rational(3, 2)));
+        ARIADNE_TESTING_PROVE(unknown(satisfies(p, ValidatedSTLSampledSignal(sp), 0)));
+    }
+
     void test_observation_errors() {
         const RealVariable x("x");
         const RealSpace space({x});
@@ -207,6 +243,7 @@ int main(int argc, char** argv) {
     ARIADNE_TESTING_ADD_TEST(Fixture, test_until);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_irregular_and_incomplete);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_validated);
+    ARIADNE_TESTING_ADD_TEST(Fixture, test_partial_validated_horizon);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_observation_errors);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_nonfinite_gradients);
     return ARIADNE_TESTING_RUN_TESTS_WITH_ARGS(argc, argv);

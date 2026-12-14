@@ -38,11 +38,11 @@ namespace Ariadne {
 
 /** @brief Evaluate Boolean satisfaction on approximate sample values (not a proof). */
 Bool satisfies(const STLFormula&, const SampledSignalInterface<ApproximateTag>&, const Rational&);
-/** @brief Enclose Boolean satisfaction for all admissible sampled signals. */
+/** @brief Enclose satisfaction for all admissible sampled signals; missing observations are indeterminate. */
 ValidatedKleenean satisfies(const STLFormula&, const SampledSignalInterface<ValidatedTag>&, const Rational&);
 /** @brief Evaluate the approximate sampled STL robustness. */
 FloatDPApproximation robustness(const STLFormula&, const SampledSignalInterface<ApproximateTag>&, const Rational&);
-/** @brief Enclose the standard robustness of all admissible sampled signals. */
+/** @brief Enclose standard robustness; missing observations contribute the entire extended-real interval. */
 FloatDPBounds robustness(const STLFormula&, const SampledSignalInterface<ValidatedTag>&, const Rational&);
 
 /** @brief Evaluate satisfaction at all sample times with sufficient future horizon. */
@@ -75,13 +75,13 @@ class STLContinuousMonitorOptions {
 /** @brief Approximate continuous-time satisfaction, estimated using a relative-time grid. */
 Bool satisfies(const STLFormula&, const ContinuousTimeSignalInterface<ApproximateTag>&, const Rational&,
                const STLContinuousMonitorOptions& = STLContinuousMonitorOptions());
-/** @brief Rigorous satisfaction at one instant for all enclosed trajectories. */
+/** @brief Rigorous satisfaction at one instant; unavailable observations are indeterminate. */
 ValidatedKleenean satisfies(const STLFormula&, const ContinuousTimeSignalInterface<ValidatedTag>&, const Rational&,
                             const STLContinuousMonitorOptions& = STLContinuousMonitorOptions());
 /** @brief Approximate continuous-time robustness, estimated using a relative-time grid. */
 FloatDPApproximation robustness(const STLFormula&, const ContinuousTimeSignalInterface<ApproximateTag>&, const Rational&,
                                 const STLContinuousMonitorOptions& = STLContinuousMonitorOptions());
-/** @brief Rigorous enclosure of continuous-time robustness at one instant. */
+/** @brief Rigorous enclosure of continuous-time robustness, allowing incomplete observation horizons. */
 FloatDPBounds robustness(const STLFormula&, const ContinuousTimeSignalInterface<ValidatedTag>&, const Rational&,
                          const STLContinuousMonitorOptions& = STLContinuousMonitorOptions());
 
