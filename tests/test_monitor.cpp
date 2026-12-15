@@ -172,17 +172,17 @@ class Fixture : public Ariadne::Testing::ContextFixture {
         RealVariable x("x");
         RealSpace sp({x});
         FunctionalDiscreteTimeSignal<ValidatedTag> steps(sp, Integer(0), 2u,
-            [](const Integer& k) {
-                const FloatDP v(k == 0 ? 1 : -2, dp);
-                return stl_compact_set(FloatDPExactBox{FloatDPExactInterval(v, v)});
-            });
+                                                         [](const Integer& k) {
+                                                             const FloatDP v(k == 0 ? 1 : -2, dp);
+                                                             return stl_compact_set(FloatDPExactBox{FloatDPExactInterval(v, v)});
+                                                         });
         ValidatedSTLSampledSignal sampled(sp);
         sampled.append(0, {FloatDPBounds(1, dp)});
         sampled.append(1, {FloatDPBounds(-2, dp)});
         const auto p = predicate(RealExpression(x) > 0);
         const auto unknown = [](const ValidatedKleenean& v) { return !definitely(v) && possibly(v); };
         for (const SampledSignalInterface<ValidatedTag>* signal: {static_cast<const SampledSignalInterface<ValidatedTag>*>(&steps),
-                                                               static_cast<const SampledSignalInterface<ValidatedTag>*>(&sampled)}) {
+                                                                  static_cast<const SampledSignalInterface<ValidatedTag>*>(&sampled)}) {
             ARIADNE_TESTING_PROVE(!possibly(satisfies(G(p, {0, 3}), *signal, 0)));
             ARIADNE_TESTING_PROVE(definitely(satisfies(F(p, {0, 3}), *signal, 0)));
             ARIADNE_TESTING_PROVE(unknown(satisfies(G(p, {2, 3}), *signal, 0)));

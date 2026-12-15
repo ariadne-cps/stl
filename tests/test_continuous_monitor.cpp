@@ -268,10 +268,10 @@ class Fixture : public Ariadne::Testing::ContextFixture {
         const RealSpace space({x});
         SizeType observations = 0;
         const FunctionalContinuousTimeSignal<ApproximateTag> signal(space, time_range(0, 1),
-            [&observations](const Rational& t) {
-                ++observations;
-                return point_at(t);
-            });
+                                                                    [&observations](const Rational& t) {
+                                                                        ++observations;
+                                                                        return point_at(t);
+                                                                    });
         const auto positive = predicate(RealExpression(x) > 0);
         const auto nonnegative = predicate(RealExpression(x) >= 0);
         const STLContinuousMonitorOptions options(Rational(1, 2));
@@ -295,14 +295,11 @@ class Fixture : public Ariadne::Testing::ContextFixture {
         ARIADNE_TESTING_PROVE(observations == 3u);
 
         SizeType points = 0, cells = 0;
-        const FunctionalContinuousTimeSignal<ValidatedTag> validated(space, time_range(0, 1),
-            [&points](const Rational& t) {
+        const FunctionalContinuousTimeSignal<ValidatedTag> validated(space, time_range(0, 1), [&points](const Rational& t) {
                 ++points;
-                return t == 0 ? interval_set(-1, 1) : interval_set(-1, -1);
-            }, [&cells](const RationalInterval&) {
+                return t == 0 ? interval_set(-1, 1) : interval_set(-1, -1); }, [&cells](const RationalInterval&) {
                 ++cells;
-                return interval_set(-1, 1);
-            });
+                return interval_set(-1, 1); });
         ARIADNE_TESTING_PROVE(!possibly(satisfies(G(positive, {0, 1}), validated, Rational(0), options)));
         ARIADNE_TESTING_PROVE(points == 2u);
         ARIADNE_TESTING_PROVE(cells == 1u);

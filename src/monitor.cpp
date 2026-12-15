@@ -326,7 +326,9 @@ class StandardPolicy {
     static Value constant(Bool value) {
         return {Truth(value), X(value ? FloatDP::inf(dp) : -FloatDP::inf(dp))};
     }
-    static Value unknown() requires Same<P, ValidatedTag> {
+    static Value unknown()
+        requires Same<P, ValidatedTag>
+    {
         return {Truth(LogicalValue::INDETERMINATE), X(-FloatDP::inf(dp), FloatDP::inf(dp))};
     }
     static Value atom(const X& value, Bool strict) {
@@ -371,7 +373,9 @@ class SatisfactionPolicy {
 
     explicit SatisfactionPolicy(const STLStandardSemantics&) {}
     static Value constant(Bool value) { return Value(value); }
-    static Value unknown() requires Same<P, ValidatedTag> { return Value(LogicalValue::INDETERMINATE); }
+    static Value unknown()
+        requires Same<P, ValidatedTag>
+    { return Value(LogicalValue::INDETERMINATE); }
     static Value atom(const X& value, Bool strict) { return StandardTraits<P>::classify(value, strict); }
     static Value negate(const Value& value) { return !value; }
     static bool decisive(const Value& value, bool minimum) {
@@ -417,7 +421,9 @@ class SmoothPolicy {
   public:
     explicit SmoothPolicy(const STLSmoothSemantics& semantics) : _beta(semantics.beta(), dp) {}
     Value constant(Bool value) const { return _arithmetic.constant(X(value ? FloatDP::inf(dp) : -FloatDP::inf(dp))); }
-    Value unknown() requires Same<P, ValidatedTag> {
+    Value unknown()
+        requires Same<P, ValidatedTag>
+    {
         return _arithmetic.constant(X(-FloatDP::inf(dp), FloatDP::inf(dp)));
     }
     Value atom(const X& value, Bool) {
@@ -528,9 +534,11 @@ class TimeDomain {
 
     // An arbitrary sampled signal has no known clock lattice outside its
     // recorded domain. Without a recorded start, no sampled query is defined.
-    bool has_sampled_start(const TimeWindow& t) const requires (!Continuous) {
+    bool has_sampled_start(const TimeWindow& t) const
+        requires(!Continuous)
+    {
         return _signal.size() != 0 &&
-            (dynamic_cast<const DiscreteTimeSignalInterface<P>*>(&_signal) || observed(t));
+               (dynamic_cast<const DiscreteTimeSignalInterface<P>*>(&_signal) || observed(t));
     }
 
     X observe(const EffectiveScalarMultivariateFunction& f, const TimeWindow& t) const {
@@ -550,7 +558,9 @@ class TimeDomain {
     void visit(const TimeWindow& t, const Rational& begin, const Rational& end, Point point, Cell cell, Missing missing) const {
         if constexpr (Continuous) {
             Rational left = begin;
-            if (!point(left)) { return; }
+            if (!point(left)) {
+                return;
+            }
             while (left < end) {
                 const Rational next = left + _step;
                 Rational right = next < end ? next : end;
@@ -569,9 +579,13 @@ class TimeDomain {
                     }
                 }
                 if constexpr (Cells) {
-                    if (!cell(left, right)) { return; }
+                    if (!cell(left, right)) {
+                        return;
+                    }
                 }
-                if (!point(right)) { return; }
+                if (!point(right)) {
+                    return;
+                }
                 left = right;
             }
         } else {
@@ -584,7 +598,9 @@ class TimeDomain {
                     // integer step and then retains its usual identity.
                     const Integer last_step = floor(last);
                     for (Integer k = ceil(first); k <= last_step; k += Integer(1)) {
-                        if (!point(Rational(k) - t.lower)) { return; }
+                        if (!point(Rational(k) - t.lower)) {
+                            return;
+                        }
                     }
                     return;
                 }
@@ -597,7 +613,9 @@ class TimeDomain {
                 if (ts < first) {
                     continue;
                 }
-                if (!point(ts - t.lower)) { return; }
+                if (!point(ts - t.lower)) {
+                    return;
+                }
             }
             if constexpr (Partial) {
                 // Future irregular sample timestamps and even their count
@@ -678,7 +696,9 @@ class MonitorEngine {
 
     Value boolean(const STLFormula& f, const TimeWindow& t, STLSmoothMode mode, bool minimum) {
         const auto first = evaluate(f.child(0), t, mode);
-        if (decisive(first, minimum)) { return first; }
+        if (decisive(first, minimum)) {
+            return first;
+        }
         return binary(first, evaluate(f.child(1), t, mode), mode, minimum);
     }
 
@@ -695,12 +715,8 @@ class MonitorEngine {
             aggregate.add(evaluate(f.child(0), window, mode));
             return !decisive(aggregate.result(), minimum);
         };
-        _time.template visit<cells, allow_partial_horizon>(t, f.interval().lower(), f.interval().upper(),
-            [&](const Rational& delay) { return add(shift(t, delay, delay)); },
-            [&](const Rational& a, const Rational& b) { return add(shift(t, a, b)); },
-            [&]() {
-                if constexpr (allow_partial_horizon) { aggregate.add(_policy.unknown()); }
-            });
+        _time.template visit<cells, allow_partial_horizon>(t, f.interval().lower(), f.interval().upper(), [&](const Rational& delay) { return add(shift(t, delay, delay)); }, [&](const Rational& a, const Rational& b) { return add(shift(t, a, b)); }, [&]() {
+                if constexpr (allow_partial_horizon) { aggregate.add(_policy.unknown()); } });
         return aggregate.result();
     }
 
@@ -718,13 +734,10 @@ class MonitorEngine {
         // once, in the witness traversal.
         _time.template visit<cells, allow_partial_horizon>(t, Rational(0), begin, [&](const Rational& d) {
                 if (d < begin) { prefix.add(operand(f.child(0), shift(t, d, d))); }
-                return !decisive(prefix.result(), true);
-            }, [&](const Rational& a, const Rational& b) {
+                return !decisive(prefix.result(), true); }, [&](const Rational& a, const Rational& b) {
                 prefix.add(operand(f.child(0), shift(t, a, b)));
-                return !decisive(prefix.result(), true);
-            }, [&]() {
-                if constexpr (allow_partial_horizon) { prefix.add(_policy.unknown()); }
-            });
+                return !decisive(prefix.result(), true); }, [&]() {
+                if constexpr (allow_partial_horizon) { prefix.add(_policy.unknown()); } });
         if (decisive(prefix.result(), true)) {
             return dual ? _policy.negate(answer.result()) : answer.result();
         }
@@ -747,22 +760,19 @@ class MonitorEngine {
                 }
                 if (decisive(prefix.result(), true)) { return false; }
                 answer.add(binary(prefix.result(), operand(f.child(1), point), inner_mode, true));
-                return !decisive(answer.result(), false);
-            }, [&](const Rational& a, const Rational& b) {
+                return !decisive(answer.result(), false); }, [&](const Rational& a, const Rational& b) {
                 if constexpr (cells) {
                     before = prefix.result();
                     candidate_cell = shift(t, a, b);
                     prefix.add(operand(f.child(0), *candidate_cell));
                 }
-                return true;
-            }, [&]() {
+                return true; }, [&]() {
                 if constexpr (allow_partial_horizon) {
                     // Any unobserved witness is constrained by the known
                     // inclusive prefix. This preserves prefix refutation
                     // and one-sided quantitative bounds.
                     answer.add(binary(prefix.result(), _policy.unknown(), inner_mode, true));
-                }
-            });
+                } });
         const Value value = answer.result();
         return dual ? _policy.negate(value) : value;
     }
@@ -821,9 +831,13 @@ class MonitorEngine {
         if constexpr (Same<P, ValidatedTag>) {
             if constexpr (!allow_partial_horizon) {
                 // The finite smooth objective depends on the full grid.
-                if (!complete) { return _policy.unknown(); }
+                if (!complete) {
+                    return _policy.unknown();
+                }
             } else if constexpr (!Continuous) {
-                if (!_time.has_sampled_start(t)) { return _policy.unknown(); }
+                if (!_time.has_sampled_start(t)) {
+                    return _policy.unknown();
+                }
             }
         }
         return evaluate(f, t, mode);
