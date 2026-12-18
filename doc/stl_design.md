@@ -175,3 +175,9 @@ to the existing G, F and U temporal formula constructors. They do
 not construct nested path-quantified formulas: they quantify over the
 supplied family at the requested time. Both names accept the same
 options and preserve the same validated three-valued semantics.
+
+The shared candidate budget counts certification attempts across initial and
+refined alternatives. Initial candidates are considered before their children;
+exhaustion cannot be interpreted as a refutation. A complete refuting cover
+may consume exactly the cover budget, whereas a further unvisited piece
+prevents a coverage proof. C++ regressions exercise both budget boundaries.

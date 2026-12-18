@@ -150,6 +150,17 @@ class Fixture : public Ariadne::Testing::ContextFixture {
         ARIADNE_TESTING_PROVE(unknown(E(atom, family, 0, {0u, 1u, 8u})));
         ARIADNE_TESTING_PROVE(!possibly(all(always, family, 0)));
 
+        // A cover that uses exactly the budget can still certify a result.
+        ARIADNE_TESTING_PROVE(definitely(A(eventual, family, 0, {2u, 0u, 0u})));
+        ARIADNE_TESTING_PROVE(unknown(A(eventual, family, 0, {1u, 0u, 0u})));
+
+        // Initial alternatives precede refined children in the shared budget.
+        // The second root must be inspected before the first root's child.
+        family.candidates = {unresolved, witness_right};
+        ARIADNE_TESTING_PROVE(find_signal_witness(!atom, family, 0, {0u, 2u, 8u}) == witness_right);
+        ARIADNE_TESTING_PROVE(!find_signal_witness(atom, family, 0, {0u, 2u, 8u}));
+        ARIADNE_TESTING_PROVE(find_signal_witness(atom, family, 0, {0u, 3u, 8u}) == witness_left);
+
         family.complete = false;
         family.cover = {right};
         family.candidates.clear();
