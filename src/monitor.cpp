@@ -25,6 +25,8 @@
  *  @brief Shared temporal traversal and independent quantitative aggregation policies.
  */
 
+#include "stl/monitor.hpp"
+
 #include <deque>
 #include <limits>
 #include <map>
@@ -36,7 +38,6 @@
 #include "formula_dispatch.hpp"
 #include "function/taylor_model.hpp"
 #include "stl/gradient.hpp"
-#include "stl/monitor.hpp"
 
 namespace Ariadne {
 

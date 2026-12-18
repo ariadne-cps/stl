@@ -143,34 +143,34 @@ ValidatedKleenean all(const STLFormula&, const ContinuousTimeSignalFamilyInterfa
 
 /** @brief Universal path quantifier for sampled signal families. */
 inline ValidatedKleenean A(const STLFormula& f, const SampledSignalFamilyInterface& family, const Rational& t,
-                          const STLSignalFamilyMonitorOptions& options = {}) {
+                           const STLSignalFamilyMonitorOptions& options = {}) {
     return all(f, family, t, options);
 }
 /** @brief Existential path quantifier for sampled signal families. */
 inline ValidatedKleenean E(const STLFormula& f, const SampledSignalFamilyInterface& family, const Rational& t,
-                          const STLSignalFamilyMonitorOptions& options = {}) {
+                           const STLSignalFamilyMonitorOptions& options = {}) {
     return exists(f, family, t, options);
 }
 /** @brief Universal path quantifier for integer-step signal families. */
 inline ValidatedKleenean A(const STLFormula& f, const DiscreteTimeSignalFamilyInterface& family, const Rational& t,
-                          const STLSignalFamilyMonitorOptions& options = {}) {
+                           const STLSignalFamilyMonitorOptions& options = {}) {
     return all(f, family, t, options);
 }
 /** @brief Existential path quantifier for integer-step signal families. */
 inline ValidatedKleenean E(const STLFormula& f, const DiscreteTimeSignalFamilyInterface& family, const Rational& t,
-                          const STLSignalFamilyMonitorOptions& options = {}) {
+                           const STLSignalFamilyMonitorOptions& options = {}) {
     return exists(f, family, t, options);
 }
 /** @brief Universal path quantifier for continuous-time signal families. */
 inline ValidatedKleenean A(const STLFormula& f, const ContinuousTimeSignalFamilyInterface& family, const Rational& t,
-                          const STLSignalFamilyMonitorOptions& options = {},
-                          const STLContinuousMonitorOptions& continuous = STLContinuousMonitorOptions()) {
+                           const STLSignalFamilyMonitorOptions& options = {},
+                           const STLContinuousMonitorOptions& continuous = STLContinuousMonitorOptions()) {
     return all(f, family, t, options, continuous);
 }
 /** @brief Existential path quantifier for continuous-time signal families. */
 inline ValidatedKleenean E(const STLFormula& f, const ContinuousTimeSignalFamilyInterface& family, const Rational& t,
-                          const STLSignalFamilyMonitorOptions& options = {},
-                          const STLContinuousMonitorOptions& continuous = STLContinuousMonitorOptions()) {
+                           const STLSignalFamilyMonitorOptions& options = {},
+                           const STLContinuousMonitorOptions& continuous = STLContinuousMonitorOptions()) {
     return exists(f, family, t, options, continuous);
 }
 
