@@ -25,6 +25,7 @@
  *  @brief Shared temporal traversal and independent quantitative aggregation policies.
  */
 
+#include <deque>
 #include <limits>
 #include <map>
 #include <optional>
@@ -35,6 +36,7 @@
 #include "formula_dispatch.hpp"
 #include "function/taylor_model.hpp"
 #include "stl/gradient.hpp"
+#include "stl/monitor.hpp"
 
 namespace Ariadne {
 
@@ -1097,6 +1099,146 @@ std::vector<std::pair<Rational, Vector<FloatDPBounds>>> robustness_gradient(
     const STLFormula& f, const ContinuousTimeSignalInterface<ValidatedTag>& s, const RationalInterval& t,
     const STLSmoothSemantics& semantics, const STLContinuousMonitorOptions& grid) {
     return SmoothMonitor<ValidatedTag, true>(s, semantics, grid).gradient(f, {t.lower_bound(), t.upper_bound()});
+}
+
+namespace {
+
+/** @brief Search provider candidates without knowing their numerical representation. */
+template<class Signal, class Evaluate>
+typename SignalFamilyInterface<Signal>::WitnessHandle search_signal_witness(
+    const SignalFamilyInterface<Signal>& family, const STLSignalFamilyMonitorOptions& options, Evaluate evaluate) {
+    using Handle = typename SignalFamilyInterface<Signal>::WitnessHandle;
+    struct Work {
+        Handle candidate;
+        SizeType depth;
+    };
+    std::deque<Work> pending;
+    SizeType tested = 0u;
+    const auto enqueue = [&](const Handle& candidate, SizeType depth) {
+        if (pending.size() >= options.maximum_witness_candidates - tested) {
+            return false;
+        }
+        if (!candidate) {
+            throw std::invalid_argument("Null STL witness candidate");
+        }
+        pending.push_back({candidate, depth});
+        return pending.size() < options.maximum_witness_candidates - tested;
+    };
+    if (options.maximum_witness_candidates != 0u) {
+        family.visit_witness_candidates([&](const Handle& candidate) { return enqueue(candidate, 0u); });
+    }
+    while (!pending.empty() && tested < options.maximum_witness_candidates) {
+        auto work = std::move(pending.front());
+        pending.pop_front();
+        ++tested;
+        if (const auto signal = work.candidate->certify()) {
+            const auto result = evaluate(*signal);
+            if (definitely(result)) {
+                return work.candidate;
+            }
+            if (!possibly(result)) {
+                continue;
+            }
+        }
+        if (work.depth < options.maximum_refinement_depth &&
+            pending.size() < options.maximum_witness_candidates - tested) {
+            for (const auto& child: work.candidate->refine()) {
+                if (!enqueue(child, work.depth + 1u)) {
+                    break;
+                }
+            }
+        }
+    }
+    return {};
+}
+
+/** @brief Quantify over provider evidence without knowing its numerical representation. */
+template<class Signal, class Evaluate>
+ValidatedKleenean quantify_exists(const SignalFamilyInterface<Signal>& family,
+                                  const STLSignalFamilyMonitorOptions& options, Evaluate evaluate) {
+    // Refutation requires a complete outer cover, never just a failed
+    // witness search or an inconclusive signal.
+    SizeType covered = 0u;
+    bool refuted = true;
+    const bool complete_cover = family.visit_cover([&](const Signal& signal) {
+        if (!refuted || covered >= options.maximum_cover_signals) {
+            refuted = false;
+            return false;
+        }
+        ++covered;
+        refuted = !possibly(evaluate(signal));
+        return refuted;
+    });
+    if (complete_cover && refuted) {
+        return ValidatedKleenean(false);
+    }
+
+    if (search_signal_witness(family, options, evaluate)) {
+        return ValidatedKleenean(true);
+    }
+    return ValidatedKleenean(LogicalValue::INDETERMINATE);
+}
+
+void check_family_query_time(const Rational& time) {
+    if (!is_finite(time)) {
+        throw std::invalid_argument("STL family query requires a finite time");
+    }
+}
+
+} // namespace
+
+SampledSignalFamilyInterface::WitnessHandle find_signal_witness(
+    const STLFormula& formula, const SampledSignalFamilyInterface& family, const Rational& time,
+    const STLSignalFamilyMonitorOptions& options) {
+    check_family_query_time(time);
+    return search_signal_witness(family, options, [&](const auto& signal) { return satisfies(formula, signal, time); });
+}
+
+DiscreteTimeSignalFamilyInterface::WitnessHandle find_signal_witness(
+    const STLFormula& formula, const DiscreteTimeSignalFamilyInterface& family, const Rational& time,
+    const STLSignalFamilyMonitorOptions& options) {
+    check_family_query_time(time);
+    return search_signal_witness(family, options, [&](const auto& signal) { return satisfies(formula, signal, time); });
+}
+
+ContinuousTimeSignalFamilyInterface::WitnessHandle find_signal_witness(
+    const STLFormula& formula, const ContinuousTimeSignalFamilyInterface& family, const Rational& time,
+    const STLSignalFamilyMonitorOptions& options, const STLContinuousMonitorOptions& continuous) {
+    check_family_query_time(time);
+    return search_signal_witness(family, options, [&](const auto& signal) { return satisfies(formula, signal, time, continuous); });
+}
+
+ValidatedKleenean exists(const STLFormula& formula, const SampledSignalFamilyInterface& family, const Rational& time,
+                         const STLSignalFamilyMonitorOptions& options) {
+    check_family_query_time(time);
+    return quantify_exists(family, options, [&](const auto& signal) { return satisfies(formula, signal, time); });
+}
+
+ValidatedKleenean all(const STLFormula& formula, const SampledSignalFamilyInterface& family, const Rational& time,
+                      const STLSignalFamilyMonitorOptions& options) {
+    return !exists(!formula, family, time, options);
+}
+
+ValidatedKleenean exists(const STLFormula& formula, const DiscreteTimeSignalFamilyInterface& family, const Rational& time,
+                         const STLSignalFamilyMonitorOptions& options) {
+    check_family_query_time(time);
+    return quantify_exists(family, options, [&](const auto& signal) { return satisfies(formula, signal, time); });
+}
+
+ValidatedKleenean all(const STLFormula& formula, const DiscreteTimeSignalFamilyInterface& family, const Rational& time,
+                      const STLSignalFamilyMonitorOptions& options) {
+    return !exists(!formula, family, time, options);
+}
+
+ValidatedKleenean exists(const STLFormula& formula, const ContinuousTimeSignalFamilyInterface& family, const Rational& time,
+                         const STLSignalFamilyMonitorOptions& options, const STLContinuousMonitorOptions& continuous) {
+    check_family_query_time(time);
+    return quantify_exists(family, options, [&](const auto& signal) { return satisfies(formula, signal, time, continuous); });
+}
+
+ValidatedKleenean all(const STLFormula& formula, const ContinuousTimeSignalFamilyInterface& family, const Rational& time,
+                      const STLSignalFamilyMonitorOptions& options, const STLContinuousMonitorOptions& continuous) {
+    return !exists(!formula, family, time, options, continuous);
 }
 
 } // namespace Ariadne

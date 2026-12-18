@@ -34,6 +34,7 @@
 #include "stl/predicate.hpp"
 #include "stl/semantics.hpp"
 #include "stl/signal.hpp"
+#include "stl/signal_family.hpp"
 #include "stl/time_interval.hpp"
 
 #include "ariadne-symbolic.hpp"

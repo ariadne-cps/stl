@@ -49,11 +49,156 @@ class ObservationSignal final : public BasicSTLSampledSignal<P> {
     ScalarType evaluate_range(const EffectiveScalarMultivariateFunction&, SizeType) const override { return _observation; }
 };
 
+template<class Signal>
+class TestSignalCandidate final : public SignalWitnessCandidateInterface<Signal> {
+    using Base = SignalWitnessCandidateInterface<Signal>;
+
+  public:
+    typename Base::SignalHandle signal;
+    std::vector<typename Base::Handle> children;
+    typename Base::SignalHandle certify() const override { return signal; }
+    std::vector<typename Base::Handle> refine() const override { return children; }
+};
+
+template<class Signal>
+class TestSignalFamily final : public SignalFamilyInterface<Signal> {
+    using Base = SignalFamilyInterface<Signal>;
+
+  public:
+    bool complete = false;
+    std::vector<std::shared_ptr<const Signal>> cover;
+    std::vector<typename Base::WitnessHandle> candidates;
+    bool visit_cover(const typename Base::CoverVisitor& visit) const override {
+        for (const auto& signal: cover) {
+            if (!visit(*signal)) {
+                return false;
+            }
+        }
+        return complete;
+    }
+    void visit_witness_candidates(const typename Base::WitnessVisitor& visit) const override {
+        for (const auto& candidate: candidates) {
+            if (!visit(candidate)) {
+                return;
+            }
+        }
+    }
+};
+
 } // namespace
 
 class Fixture : public Ariadne::Testing::ContextFixture {
   public:
     explicit Fixture(Ariadne::Testing::Context& context) : ContextFixture(context) {}
+    void test_quantified_signal_families() {
+        using Signal = SampledSignalInterface<ValidatedTag>;
+        using Candidate = TestSignalCandidate<Signal>;
+        const RealVariable x("x");
+        const RealSpace space({x});
+        const auto atom = predicate(RealExpression(x) > 0);
+        const auto eventual = F(atom, {0, 1});
+        const auto always = G(atom, {0, 1});
+        const auto unknown = [](const ValidatedKleenean& result) {
+            return !definitely(result) && possibly(result);
+        };
+        auto left = std::make_shared<ValidatedSTLSampledSignal>(space);
+        left->append(0, {FloatDPBounds(1, dp)});
+        left->append(1, {FloatDPBounds(-1, dp)});
+        auto right = std::make_shared<ValidatedSTLSampledSignal>(space);
+        right->append(0, {FloatDPBounds(-1, dp)});
+        right->append(1, {FloatDPBounds(1, dp)});
+        auto hull = std::make_shared<ValidatedSTLSampledSignal>(space);
+        hull->append(0, {FloatDPBounds(-1, 1, dp)});
+        hull->append(1, {FloatDPBounds(-1, 1, dp)});
+        TestSignalFamily<Signal> family;
+        ARIADNE_TESTING_PROVE(unknown(exists(atom, family, 0)));
+        ARIADNE_TESTING_PROVE(unknown(all(atom, family, 0)));
+        family.complete = true;
+        ARIADNE_TESTING_PROVE(!possibly(exists(atom, family, 0)));
+        ARIADNE_TESTING_PROVE(definitely(all(atom, family, 0)));
+        family.cover = {left, right};
+        ARIADNE_TESTING_PROVE(unknown(satisfies(eventual, *hull, 0)));
+        ARIADNE_TESTING_PROVE(definitely(all(eventual, family, 0)));
+        ARIADNE_TESTING_PROVE(!possibly(exists(always, family, 0)));
+        ARIADNE_TESTING_PROVE(unknown(exists(eventual, family, 0)));
+        ARIADNE_TESTING_PROVE(unknown(all(always, family, 0)));
+        ARIADNE_TESTING_PROVE(unknown(all(atom, family, 0)));
+        ARIADNE_TESTING_PROVE(unknown(all(eventual, family, 0, {1u, 0u, 0u})));
+
+        auto witness_left = std::make_shared<Candidate>();
+        witness_left->signal = left;
+        auto witness_right = std::make_shared<Candidate>();
+        witness_right->signal = right;
+        auto unresolved = std::make_shared<Candidate>();
+        unresolved->children = {witness_left, witness_right};
+        family.candidates = {unresolved};
+        ARIADNE_TESTING_PROVE(find_signal_witness(atom, family, 0) == witness_left);
+        ARIADNE_TESTING_PROVE(find_signal_witness(!atom, family, 0) == witness_right);
+        ARIADNE_TESTING_PROVE(!find_signal_witness(always, family, 0));
+        ARIADNE_TESTING_PROVE(!find_signal_witness(atom, family, 0, {0u, 1u, 8u}));
+        ARIADNE_TESTING_PROVE(unknown(exists(atom, family, 0, {0u, 1u, 8u})));
+        ARIADNE_TESTING_PROVE(unknown(exists(atom, family, 0, {0u, 8u, 0u})));
+        ARIADNE_TESTING_PROVE(definitely(exists(atom, family, 0)));
+        ARIADNE_TESTING_PROVE(!possibly(all(atom, family, 0)));
+        ARIADNE_TESTING_PROVE(definitely(exists(eventual, family, 0)));
+        ARIADNE_TESTING_PROVE(!possibly(all(always, family, 0)));
+
+        family.complete = false;
+        family.cover = {right};
+        family.candidates.clear();
+        // An incomplete refuting cover is not a proof of absence.
+        ARIADNE_TESTING_PROVE(unknown(exists(atom, family, 0)));
+        family.cover.clear();
+        ARIADNE_TESTING_PROVE(unknown(exists(atom, family, 0)));
+        family.candidates = {witness_right};
+        ARIADNE_TESTING_PROVE(unknown(exists(atom, family, 0)));
+        ARIADNE_TESTING_PROVE(!possibly(all(atom, family, 0)));
+    }
+
+    void test_quantified_time_domains() {
+        const RealVariable x("x");
+        const RealSpace space({x});
+        const auto atom = predicate(RealExpression(x) > 0);
+        const auto positive = stl_compact_set(FloatDPExactBox{FloatDPExactInterval(1, 1)});
+        using Discrete = DiscreteTimeSignalInterface<ValidatedTag>;
+        auto discrete = std::make_shared<FunctionalDiscreteTimeSignal<ValidatedTag>>(
+            space, Integer(3), 2u, [positive](const Integer&) { return positive; });
+        TestSignalFamily<Discrete> discrete_family;
+        discrete_family.complete = true;
+        discrete_family.cover = {discrete};
+        ARIADNE_TESTING_PROVE(definitely(all(G(atom, {0, 1}), discrete_family, 3)));
+        const auto evidence = exists(atom, discrete_family, 3);
+        ARIADNE_TESTING_PROVE(!definitely(evidence) && possibly(evidence));
+        using Continuous = ContinuousTimeSignalInterface<ValidatedTag>;
+        auto continuous = std::make_shared<FunctionalContinuousTimeSignal<ValidatedTag>>(
+            space, RationalInterval(0, 1), [positive](const Rational&) { return positive; },
+            [positive](const RationalInterval&) { return positive; });
+        TestSignalFamily<Continuous> continuous_family;
+        continuous_family.complete = true;
+        continuous_family.cover = {continuous};
+        ARIADNE_TESTING_PROVE(definitely(all(G(atom, {0, 1}), continuous_family, 0)));
+        auto candidate = std::make_shared<TestSignalCandidate<Continuous>>();
+        candidate->signal = continuous;
+        continuous_family.candidates = {candidate};
+        ARIADNE_TESTING_PROVE(definitely(exists(G(atom, {0, 1}), continuous_family, 0)));
+        ARIADNE_TESTING_PROVE(find_signal_witness(atom, continuous_family, 0) == candidate);
+
+        // A non-urgent alternative can violate the entire specification
+        // while a different physical signal remains satisfying.
+        const auto negative = stl_compact_set(FloatDPExactBox{FloatDPExactInterval(-1, -1)});
+        auto violating = std::make_shared<FunctionalContinuousTimeSignal<ValidatedTag>>(
+            space, RationalInterval(0, 1), [negative](const Rational&) { return negative; },
+            [negative](const RationalInterval&) { return negative; });
+        continuous_family.cover.push_back(violating);
+        ARIADNE_TESTING_PROVE(!definitely(all(G(atom, {0, 1}), continuous_family, 0)));
+        ARIADNE_TESTING_PROVE(possibly(all(G(atom, {0, 1}), continuous_family, 0)));
+        auto counterexample = std::make_shared<TestSignalCandidate<Continuous>>();
+        counterexample->signal = violating;
+        continuous_family.candidates.push_back(counterexample);
+        ARIADNE_TESTING_PROVE(!possibly(all(G(atom, {0, 1}), continuous_family, 0)));
+        ARIADNE_TESTING_PROVE(definitely(exists(G(atom, {0, 1}), continuous_family, 0)));
+    }
+
     void test_empty_and_singleton() {
         RealVariable x("x");
         RealSpace sp({x});
@@ -239,6 +384,8 @@ class Fixture : public Ariadne::Testing::ContextFixture {
 int main(int argc, char** argv) {
     ARIADNE_TESTING_SUITE("test_monitor");
     ARIADNE_TESTING_ADD_TEST(Fixture, test_classical);
+    ARIADNE_TESTING_ADD_TEST(Fixture, test_quantified_signal_families);
+    ARIADNE_TESTING_ADD_TEST(Fixture, test_quantified_time_domains);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_empty_and_singleton);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_until);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_irregular_and_incomplete);

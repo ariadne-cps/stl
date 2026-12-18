@@ -117,3 +117,54 @@ Validated direct standard monitoring no longer requires a complete conservative 
 ## Python smoke-test scope
 
 The Python test suite intentionally consists of one end-to-end binding smoke test: construct a formula and sampled signals in both paradigms, then invoke satisfaction and standard robustness. Detailed semantic, numerical, temporal-domain, error-handling and gradient regressions belong to the C++ test suite. Python tutorials remain independent of this reduced test scope. Do not duplicate the C++ semantic regression matrix in Python.
+
+## Quantified signal families
+
+Use Signal consistently in the STL abstraction, reserving trajectory and
+orbit terminology for physical interpretation and external adapters.
+The existing SampledSignalInterface, DiscreteTimeSignalInterface and
+ContinuousTimeSignalInterface are observation oracles; a validated
+oracle may already enclose many signals. SignalFamilyInterface<Signal>
+adds the distinct responsibility of presenting alternative oracles and
+evidence for one target physical family. Its validated aliases are
+SampledSignalFamilyInterface, DiscreteTimeSignalFamilyInterface and
+ContinuousTimeSignalFamilyInterface. No existing signal interface is
+renamed. Evolution-specific types or dependencies do not enter STL.
+
+A provider may enumerate an outer cover lazily. Only a completed
+cover, all of whose pieces definitely refute the formula, proves
+existential falsity. A complete empty cover proves an empty family.
+Outer pieces may include spurious alternatives and do not certify
+physical existence. The SignalWitnessCandidateInterface permits
+certifying nonempty candidate subfamilies and refining unresolved
+candidates; the certified oracle must enclose the entire candidate,
+not just a convenient representative. Refinement need not cover its
+parent, since failed witness search proves no absence. Existential
+truth requires a certified nonempty candidate and definite formula
+satisfaction on its oracle. Universal satisfaction is exactly the
+three-valued negation of existential negation.
+
+The STL monitor owns the breadth-first refinement strategy and shared
+work limits. It uses its existing qualitative monitor for each oracle,
+including partial observation semantics when the provider's target
+signals are defined on the intended domain. A budget exhausted before
+proof yields indeterminacy. The default limits are 256 covering
+oracles, 256 attempted witness candidates and refinement depth eight.
+Numerical construction of oracles and candidates, including proof of
+nonempty physical initial sources and actual compatibility across
+hybrid transitions, belongs to adapters and numerical producers.
+No formula recursion or logical aggregation belongs to those adapters.
+
+C++ regressions cover empty versus unresolved families, distinct
+alternatives, coverage without nonemptiness, incomplete refuting
+covers, witness refinement, work limits, and sampled, integer-step
+and continuous oracle types. Python family bindings and native
+Evolution/Reasoning adapters are subsequent integration work.
+
+The same generic search is exposed as find_signal_witness for each
+signal domain. It returns the original certified candidate handle,
+preserving provider identity for diagnostic and numerical provenance
+queries. A null handle never proves nonexistence. The existential
+quantifier reuses this search rather than implementing a second
+refinement strategy. Tests verify the returned identity and the mixed
+continuous family with both satisfying and violating witnesses.

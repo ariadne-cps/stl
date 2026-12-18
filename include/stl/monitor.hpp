@@ -33,6 +33,7 @@
 #include "stl/formula.hpp"
 #include "stl/semantics.hpp"
 #include "stl/signal.hpp"
+#include "stl/signal_family.hpp"
 
 namespace Ariadne {
 
@@ -91,6 +92,54 @@ ValidatedKleenean satisfies(const STLFormula&, const ContinuousTimeSignalInterfa
 /** @brief Enclose robustness uniformly over all start times and all enclosed trajectories. */
 FloatDPBounds robustness(const STLFormula&, const ContinuousTimeSignalInterface<ValidatedTag>&, const RationalInterval&,
                          const STLContinuousMonitorOptions& = STLContinuousMonitorOptions());
+
+/** @brief Work limits for quantified monitoring of a physical signal family.
+ *  @details The witness budget is shared across initial and refined
+ *  candidates. Depth zero checks only the initial candidates.
+ */
+struct STLSignalFamilyMonitorOptions {
+    SizeType maximum_cover_signals = 256u;
+    SizeType maximum_witness_candidates = 256u;
+    SizeType maximum_refinement_depth = 8u;
+};
+
+/** @brief Find a certified nonempty candidate whose signals all satisfy the formula.
+ *  @details A null handle proves nothing about absence. The returned candidate
+ *  retains its provider identity and can be used to recover numerical provenance.
+ */
+SampledSignalFamilyInterface::WitnessHandle find_signal_witness(
+    const STLFormula&, const SampledSignalFamilyInterface&, const Rational&,
+    const STLSignalFamilyMonitorOptions& = {});
+/** @brief Search for a certified integer-step witness candidate. */
+DiscreteTimeSignalFamilyInterface::WitnessHandle find_signal_witness(
+    const STLFormula&, const DiscreteTimeSignalFamilyInterface&, const Rational&,
+    const STLSignalFamilyMonitorOptions& = {});
+/** @brief Search for a certified continuous-time witness candidate. */
+ContinuousTimeSignalFamilyInterface::WitnessHandle find_signal_witness(
+    const STLFormula&, const ContinuousTimeSignalFamilyInterface&, const Rational&,
+    const STLSignalFamilyMonitorOptions& = {},
+    const STLContinuousMonitorOptions& = STLContinuousMonitorOptions());
+
+/** @brief Existential satisfaction: a certified witness proves truth, a complete refuting cover proves falsity. */
+ValidatedKleenean exists(const STLFormula&, const SampledSignalFamilyInterface&, const Rational&,
+                         const STLSignalFamilyMonitorOptions& = {});
+/** @brief Universal satisfaction, the logical dual of existential negation. */
+ValidatedKleenean all(const STLFormula&, const SampledSignalFamilyInterface&, const Rational&,
+                      const STLSignalFamilyMonitorOptions& = {});
+/** @brief Existential satisfaction over an integer-step signal family. */
+ValidatedKleenean exists(const STLFormula&, const DiscreteTimeSignalFamilyInterface&, const Rational&,
+                         const STLSignalFamilyMonitorOptions& = {});
+/** @brief Universal satisfaction over an integer-step signal family. */
+ValidatedKleenean all(const STLFormula&, const DiscreteTimeSignalFamilyInterface&, const Rational&,
+                      const STLSignalFamilyMonitorOptions& = {});
+/** @brief Existential satisfaction over continuous physical-time signals. */
+ValidatedKleenean exists(const STLFormula&, const ContinuousTimeSignalFamilyInterface&, const Rational&,
+                         const STLSignalFamilyMonitorOptions& = {},
+                         const STLContinuousMonitorOptions& = STLContinuousMonitorOptions());
+/** @brief Universal satisfaction over continuous physical-time signals. */
+ValidatedKleenean all(const STLFormula&, const ContinuousTimeSignalFamilyInterface&, const Rational&,
+                      const STLSignalFamilyMonitorOptions& = {},
+                      const STLContinuousMonitorOptions& = STLContinuousMonitorOptions());
 
 // Explicit quantitative semantics. The signal type selects the arithmetic and time domain.
 /** @brief Evaluate standard robustness with explicit semantics. */
