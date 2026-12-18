@@ -113,7 +113,11 @@ class Fixture : public Ariadne::Testing::ContextFixture {
         TestSignalFamily<Signal> family;
         ARIADNE_TESTING_PROVE(unknown(exists(atom, family, 0)));
         ARIADNE_TESTING_PROVE(unknown(all(atom, family, 0)));
+        ARIADNE_TESTING_PROVE(unknown(A(atom, family, 0)));
+        ARIADNE_TESTING_PROVE(unknown(E(atom, family, 0)));
         family.complete = true;
+        ARIADNE_TESTING_PROVE(definitely(A(atom, family, 0)));
+        ARIADNE_TESTING_PROVE(!possibly(E(atom, family, 0)));
         ARIADNE_TESTING_PROVE(!possibly(exists(atom, family, 0)));
         ARIADNE_TESTING_PROVE(definitely(all(atom, family, 0)));
         family.cover = {left, right};
@@ -141,6 +145,9 @@ class Fixture : public Ariadne::Testing::ContextFixture {
         ARIADNE_TESTING_PROVE(definitely(exists(atom, family, 0)));
         ARIADNE_TESTING_PROVE(!possibly(all(atom, family, 0)));
         ARIADNE_TESTING_PROVE(definitely(exists(eventual, family, 0)));
+        ARIADNE_TESTING_PROVE(definitely(E(atom, family, 0)));
+        ARIADNE_TESTING_PROVE(!possibly(A(atom, family, 0)));
+        ARIADNE_TESTING_PROVE(unknown(E(atom, family, 0, {0u, 1u, 8u})));
         ARIADNE_TESTING_PROVE(!possibly(all(always, family, 0)));
 
         family.complete = false;
@@ -167,6 +174,8 @@ class Fixture : public Ariadne::Testing::ContextFixture {
         discrete_family.complete = true;
         discrete_family.cover = {discrete};
         ARIADNE_TESTING_PROVE(definitely(all(G(atom, {0, 1}), discrete_family, 3)));
+        ARIADNE_TESTING_PROVE(definitely(A(G(atom, {0, 1}), discrete_family, 3)));
+        ARIADNE_TESTING_PROVE(!possibly(E(!atom, discrete_family, 3)));
         const auto evidence = exists(atom, discrete_family, 3);
         ARIADNE_TESTING_PROVE(!definitely(evidence) && possibly(evidence));
         using Continuous = ContinuousTimeSignalInterface<ValidatedTag>;
@@ -195,6 +204,10 @@ class Fixture : public Ariadne::Testing::ContextFixture {
         auto counterexample = std::make_shared<TestSignalCandidate<Continuous>>();
         counterexample->signal = violating;
         continuous_family.candidates.push_back(counterexample);
+        const STLSignalFamilyMonitorOptions family_options;
+        const STLContinuousMonitorOptions continuous_options(Rational(1, 2));
+        ARIADNE_TESTING_PROVE(!possibly(A(G(atom, {0, 1}), continuous_family, 0, family_options, continuous_options)));
+        ARIADNE_TESTING_PROVE(definitely(E(G(atom, {0, 1}), continuous_family, 0, family_options, continuous_options)));
         ARIADNE_TESTING_PROVE(!possibly(all(G(atom, {0, 1}), continuous_family, 0)));
         ARIADNE_TESTING_PROVE(definitely(exists(G(atom, {0, 1}), continuous_family, 0)));
     }

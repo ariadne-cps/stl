@@ -168,3 +168,10 @@ queries. A null handle never proves nonexistence. The existential
 quantifier reuses this search rather than implementing a second
 refinement strategy. Tests verify the returned identity and the mixed
 continuous family with both satisfying and violating witnesses.
+
+The conventional branching-time path-quantifier names A (all) and E
+(exists) are inline aliases of the family monitor functions, analogous
+to the existing G, F and U temporal formula constructors. They do
+not construct nested path-quantified formulas: they quantify over the
+supplied family at the requested time. Both names accept the same
+options and preserve the same validated three-valued semantics.
