@@ -179,9 +179,15 @@ class Fixture : public Ariadne::Testing::ContextFixture {
         const auto evidence = exists(atom, discrete_family, 3);
         ARIADNE_TESTING_PROVE(!definitely(evidence) && possibly(evidence));
         using Continuous = ContinuousTimeSignalInterface<ValidatedTag>;
+        // Explicit Rational endpoints select the interval constructor,
+        // not the generic singleton value/precision constructor.
+        const RationalInterval domain(Rational(0), Rational(1));
         auto continuous = std::make_shared<FunctionalContinuousTimeSignal<ValidatedTag>>(
-            space, RationalInterval(0, 1), [positive](const Rational&) { return positive; },
+            space, domain, [positive](const Rational&) { return positive; },
             [positive](const RationalInterval&) { return positive; });
+        ARIADNE_TESTING_REQUIRE(continuous->domain().lower_bound() == Rational(0));
+        ARIADNE_TESTING_REQUIRE(continuous->domain().upper_bound() == Rational(1));
+        ARIADNE_TESTING_PROVE(definitely(satisfies(G(atom, {0, 1}), *continuous, Rational(0))));
         TestSignalFamily<Continuous> continuous_family;
         continuous_family.complete = true;
         continuous_family.cover = {continuous};
@@ -196,8 +202,11 @@ class Fixture : public Ariadne::Testing::ContextFixture {
         // while a different physical signal remains satisfying.
         const auto negative = stl_compact_set(FloatDPExactBox{FloatDPExactInterval(-1, -1)});
         auto violating = std::make_shared<FunctionalContinuousTimeSignal<ValidatedTag>>(
-            space, RationalInterval(0, 1), [negative](const Rational&) { return negative; },
+            space, domain, [negative](const Rational&) { return negative; },
             [negative](const RationalInterval&) { return negative; });
+        ARIADNE_TESTING_REQUIRE(violating->domain().lower_bound() == Rational(0));
+        ARIADNE_TESTING_REQUIRE(violating->domain().upper_bound() == Rational(1));
+        ARIADNE_TESTING_PROVE(!possibly(satisfies(G(atom, {0, 1}), *violating, Rational(0))));
         continuous_family.cover.push_back(violating);
         ARIADNE_TESTING_PROVE(!definitely(all(G(atom, {0, 1}), continuous_family, 0)));
         ARIADNE_TESTING_PROVE(possibly(all(G(atom, {0, 1}), continuous_family, 0)));
