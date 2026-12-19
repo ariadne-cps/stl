@@ -216,3 +216,20 @@ signal domain, including lazy factories, candidate identity, refinement,
 empty versus absent evidence and options. The Python tutorial illustrates
 an outer cover with both satisfying and violating certified witnesses.
 The detailed numerical and search regressions remain in C++.
+
+## Unrestricted work budgets by default
+
+The earlier default caps (256 covering oracles, 256 candidate attempts,
+refinement depth eight and 100000 continuous evaluation requests) are
+superseded. All four work limits now default to the maximum representable
+SizeType in C++ and Python. No arbitrary budget truncates a finite search
+unless explicitly requested. The continuous grid step remains 1/10 by
+default: it is a numerical resolution, not a work budget. Explicit limits
+retain their previous meanings, including zero cover or witness limits,
+zero refinement depth and a strictly positive continuous evaluation
+budget. The search and evaluation algorithms are unchanged. Providers with
+unbounded enumeration or refinement may not terminate under the new
+defaults; callers requiring resource bounds must specify finite budgets.
+Regressions exercise a cover and witness search beyond 256 entries and
+refinement beyond depth eight, and confirm explicit smaller budgets still
+stop the search. Python constructor defaults are sourced directly from C++.

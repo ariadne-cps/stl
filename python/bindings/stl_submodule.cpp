@@ -307,7 +307,7 @@ void stl_submodule(py::module& m) {
         .def(py::init([](const py::object& step, SizeType budget) {
                  return STLContinuousMonitorOptions(exact_time(step), budget);
              }),
-             py::arg("maximum_step") = py::cast(Rational(1, 10)), py::arg("maximum_evaluations") = 100000u)
+             py::arg("maximum_step") = py::cast(Rational(1, 10)), py::arg("maximum_evaluations") = STLContinuousMonitorOptions().maximum_evaluations())
         .def("maximum_step", &STLContinuousMonitorOptions::maximum_step, py::return_value_policy::copy)
         .def("maximum_evaluations", &STLContinuousMonitorOptions::maximum_evaluations);
     stl_family_submodule(m, exact_time);

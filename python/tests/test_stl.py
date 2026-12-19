@@ -92,3 +92,32 @@ def test_quantified_family_binding_smoke():
         ephemeral = family_type(witnesses=lambda: [candidate_type(lambda: signal_factory(1))])
         returned = find_signal_witness(formula, ephemeral, 0)
         assert definitely(satisfies(formula, returned.certify(), 0))
+
+
+def test_unrestricted_monitor_defaults():
+    x = RealVariable("x")
+    signal = ValidatedSTLSampledSignal(RealSpace([x]))
+    signal.append(0, FloatDPBoundsVector([1], dp))
+    formula = predicate(RealExpression(x) > Real(0))
+    options = STLSignalFamilyMonitorOptions()
+    assert options.maximum_cover_signals > 256
+    assert options.maximum_witness_candidates > 256
+    assert options.maximum_refinement_depth > 8
+    assert STLContinuousMonitorOptions().maximum_evaluations() > 100000
+
+    cover = SampledSignalFamily(cover=lambda: ([signal] * 257, True))
+    assert definitely(A(formula, cover, 0))
+    assert not definitely(A(formula, cover, 0, STLSignalFamilyMonitorOptions(256, 0, 0)))
+
+    witness = SampledSignalWitnessCandidate(lambda: signal)
+    unresolved = SampledSignalWitnessCandidate(lambda: None)
+    candidates = SampledSignalFamily(witnesses=lambda: [unresolved] * 256 + [witness])
+    assert find_signal_witness(formula, candidates, 0) is witness
+    assert find_signal_witness(formula, candidates, 0, STLSignalFamilyMonitorOptions(0, 256, 8)) is None
+
+    root = witness
+    for _ in range(9):
+        root = SampledSignalWitnessCandidate(lambda: None, lambda child=root: [child])
+    refined = SampledSignalFamily(witnesses=lambda: [root])
+    assert find_signal_witness(formula, refined, 0) is witness
+    assert find_signal_witness(formula, refined, 0, STLSignalFamilyMonitorOptions(0, 256, 8)) is None

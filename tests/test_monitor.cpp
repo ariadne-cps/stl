@@ -25,6 +25,7 @@
  *  @brief Semantic and numerical tests of STL monitor.
  */
 
+#include <limits>
 #include <sstream>
 #include <stdexcept>
 
@@ -171,6 +172,47 @@ class Fixture : public Ariadne::Testing::ContextFixture {
         family.candidates = {witness_right};
         ARIADNE_TESTING_PROVE(unknown(exists(atom, family, 0)));
         ARIADNE_TESTING_PROVE(!possibly(all(atom, family, 0)));
+    }
+
+    void test_unrestricted_monitor_defaults() {
+        using Signal = SampledSignalInterface<ValidatedTag>;
+        using Candidate = TestSignalCandidate<Signal>;
+        const RealVariable x("x");
+        const auto atom = predicate(RealExpression(x) > 0);
+        const auto positive = std::make_shared<ValidatedSTLSampledSignal>(RealSpace({x}));
+        positive->append(0, {FloatDPBounds(1, dp)});
+        const auto limit = std::numeric_limits<SizeType>::max();
+        const STLSignalFamilyMonitorOptions defaults;
+        ARIADNE_TESTING_PROVE(defaults.maximum_cover_signals == limit);
+        ARIADNE_TESTING_PROVE(defaults.maximum_witness_candidates == limit);
+        ARIADNE_TESTING_PROVE(defaults.maximum_refinement_depth == limit);
+        ARIADNE_TESTING_PROVE(STLContinuousMonitorOptions().maximum_evaluations() == limit);
+
+        TestSignalFamily<Signal> family;
+        family.complete = true;
+        family.cover.assign(257u, positive);
+        ARIADNE_TESTING_PROVE(definitely(A(atom, family, 0)));
+        ARIADNE_TESTING_PROVE(!definitely(A(atom, family, 0, {256u, 0u, 0u})));
+
+        family.complete = false;
+        family.cover.clear();
+        const auto witness = std::make_shared<Candidate>();
+        witness->signal = positive;
+        const auto unresolved = std::make_shared<Candidate>();
+        family.candidates.assign(256u, unresolved);
+        family.candidates.push_back(witness);
+        ARIADNE_TESTING_PROVE(find_signal_witness(atom, family, 0) == witness);
+        ARIADNE_TESTING_PROVE(!find_signal_witness(atom, family, 0, {0u, 256u, 8u}));
+
+        auto root = witness;
+        for (SizeType i = 0u; i != 9u; ++i) {
+            auto parent = std::make_shared<Candidate>();
+            parent->children = {root};
+            root = std::move(parent);
+        }
+        family.candidates = {root};
+        ARIADNE_TESTING_PROVE(find_signal_witness(atom, family, 0) == witness);
+        ARIADNE_TESTING_PROVE(!find_signal_witness(atom, family, 0, {0u, 256u, 8u}));
     }
 
     void test_quantified_time_domains() {
@@ -418,6 +460,7 @@ int main(int argc, char** argv) {
     ARIADNE_TESTING_SUITE("test_monitor");
     ARIADNE_TESTING_ADD_TEST(Fixture, test_classical);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_quantified_signal_families);
+    ARIADNE_TESTING_ADD_TEST(Fixture, test_unrestricted_monitor_defaults);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_quantified_time_domains);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_empty_and_singleton);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_until);

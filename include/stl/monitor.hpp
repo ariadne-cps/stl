@@ -28,6 +28,7 @@
 #ifndef ARIADNE_STL_MONITOR_HPP
 #define ARIADNE_STL_MONITOR_HPP
 
+#include <limits>
 #include <vector>
 
 #include "stl/formula.hpp"
@@ -59,6 +60,7 @@ std::vector<FloatDPBounds> robustness_trace(const STLFormula&, const SampledSign
  *
  * The step limits the width of relative-time partition cells, not the state
  * uncertainty. Validated results remain rigorous at any positive step.
+ * By default no practical evaluation budget is imposed.
  */
 class STLContinuousMonitorOptions {
     Rational _maximum_step;
@@ -66,7 +68,7 @@ class STLContinuousMonitorOptions {
 
   public:
     /** @brief Construct options with a positive finite step and positive evaluation budget. */
-    explicit STLContinuousMonitorOptions(Rational maximum_step = Rational(1, 10), SizeType maximum_evaluations = 100000u);
+    explicit STLContinuousMonitorOptions(Rational maximum_step = Rational(1, 10), SizeType maximum_evaluations = std::numeric_limits<SizeType>::max());
     /** @brief Maximum width of a relative-time partition cell. */
     const Rational& maximum_step() const { return _maximum_step; }
     /** @brief Maximum number of recursive evaluation requests, including cache hits. */
@@ -96,11 +98,13 @@ FloatDPBounds robustness(const STLFormula&, const ContinuousTimeSignalInterface<
 /** @brief Work limits for quantified monitoring of a physical signal family.
  *  @details The witness budget is shared across initial and refined
  *  candidates. Depth zero checks only the initial candidates.
+ *  Defaults impose no practical work limits. Explicit finite limits are
+ *  advisable when candidate refinement or enumeration may not terminate.
  */
 struct STLSignalFamilyMonitorOptions {
-    SizeType maximum_cover_signals = 256u;
-    SizeType maximum_witness_candidates = 256u;
-    SizeType maximum_refinement_depth = 8u;
+    SizeType maximum_cover_signals = std::numeric_limits<SizeType>::max();
+    SizeType maximum_witness_candidates = std::numeric_limits<SizeType>::max();
+    SizeType maximum_refinement_depth = std::numeric_limits<SizeType>::max();
 };
 
 /** @brief Find a certified nonempty candidate whose signals all satisfy the formula.

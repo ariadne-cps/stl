@@ -240,8 +240,9 @@ void stl_family_submodule(py::module& m, TimeConversion time) {
         .def(py::init([](SizeType cover, SizeType witnesses, SizeType depth) {
                  return STLSignalFamilyMonitorOptions{cover, witnesses, depth};
              }),
-             py::arg("maximum_cover_signals") = 256u, py::arg("maximum_witness_candidates") = 256u,
-             py::arg("maximum_refinement_depth") = 8u)
+             py::arg("maximum_cover_signals") = STLSignalFamilyMonitorOptions{}.maximum_cover_signals,
+             py::arg("maximum_witness_candidates") = STLSignalFamilyMonitorOptions{}.maximum_witness_candidates,
+             py::arg("maximum_refinement_depth") = STLSignalFamilyMonitorOptions{}.maximum_refinement_depth)
         .def_readwrite("maximum_cover_signals", &STLSignalFamilyMonitorOptions::maximum_cover_signals)
         .def_readwrite("maximum_witness_candidates", &STLSignalFamilyMonitorOptions::maximum_witness_candidates)
         .def_readwrite("maximum_refinement_depth", &STLSignalFamilyMonitorOptions::maximum_refinement_depth);
