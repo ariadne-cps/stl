@@ -25,6 +25,7 @@
  *  @brief Expose STL formula construction and sampled monitors to Python.
  */
 
+#include <memory>
 #include <sstream>
 
 #include "pybind11.hpp"
@@ -128,7 +129,7 @@ void export_signal(py::module& m, const char* name, const char* interface_name) 
     using Interface = SampledSignalInterface<P>;
     using Signal = BasicSTLSampledSignal<P>;
     using Scalar = typename STLSignalTraits<P>::ScalarType;
-    auto interface = py::class_<Interface>(m, interface_name);
+    auto interface = py::class_<Interface, std::shared_ptr<Interface>>(m, interface_name);
     interface.def("space", &Interface::space, py::return_value_policy::copy)
         .def("dimension", &Interface::dimension)
         .def("size", &Interface::size)
@@ -143,7 +144,7 @@ void export_signal(py::module& m, const char* name, const char* interface_name) 
         interface.def("range", [](const Interface& s, const py::object& time) { return s.range(physical_interval(time)); }, py::arg("time"));
         interface.def("evaluate_range", [](const Interface& s, const EffectiveScalarMultivariateFunction& f, const py::object& time) { return s.evaluate_range(f, physical_interval(time)); }, py::arg("function"), py::arg("time"));
     }
-    auto cls = py::class_<Signal, Interface>(m, name);
+    auto cls = py::class_<Signal, Interface, std::shared_ptr<Signal>>(m, name);
     cls.def(py::init<const RealSpace&>())
         .def("append", [](Signal& s, const py::object& t, const Vector<Scalar>& values) { s.append(exact_time(t), values); });
     if constexpr (Same<P, ApproximateTag>) {
@@ -164,11 +165,11 @@ void export_discrete_signal(py::module& m, const char* interface_name, const cha
     using Base = SampledSignalInterface<P>;
     using Signal = FunctionalDiscreteTimeSignal<P>;
     using Value = typename STLSignalTraits<P>::ValueType;
-    py::class_<Interface, Base>(m, interface_name)
+    py::class_<Interface, Base, std::shared_ptr<Interface>>(m, interface_name)
         .def("first_step", &Interface::first_step)
         .def("step", &Interface::step)
         .def("evaluate", [](const Interface& s, const py::object& k) { return s.evaluate(exact_step(k)); });
-    py::class_<Signal, Interface>(m, name)
+    py::class_<Signal, Interface, std::shared_ptr<Signal>>(m, name)
         .def(py::init([](const RealSpace& space, const py::object& first, SizeType n, py::function callback) {
             return Signal(space, exact_step(first), n, [callback](const Integer& k) -> Value {
                 py::gil_scoped_acquire lock;
@@ -183,12 +184,12 @@ void export_discrete_signal(py::module& m, const char* interface_name, const cha
 void export_continuous_signals(py::module& m) {
     using ApproximateInterface = ContinuousTimeSignalInterface<ApproximateTag>;
     using ApproximateSignal = FunctionalContinuousTimeSignal<ApproximateTag>;
-    py::class_<ApproximateInterface>(m, "ApproximateContinuousTimeSignalInterface")
+    py::class_<ApproximateInterface, std::shared_ptr<ApproximateInterface>>(m, "ApproximateContinuousTimeSignalInterface")
         .def("space", &ApproximateInterface::space, py::return_value_policy::copy)
         .def("domain", [](const ApproximateInterface& s) { return endpoints(s.domain()); })
         .def("evaluate", [](const ApproximateInterface& s, const py::object& t) { return s.evaluate(exact_time(t)); })
         .def("evaluate_range", [](const ApproximateInterface& s, const EffectiveScalarMultivariateFunction& f, const py::object& t) { return s.evaluate_range(f, exact_time(t)); }, py::arg("function"), py::arg("time"));
-    py::class_<ApproximateSignal, ApproximateInterface>(m, "ApproximateContinuousTimeSignal")
+    py::class_<ApproximateSignal, ApproximateInterface, std::shared_ptr<ApproximateSignal>>(m, "ApproximateContinuousTimeSignal")
         .def(py::init([](const RealSpace& space, const py::object& domain, py::function callback) {
             return ApproximateSignal(space, physical_interval(domain), [callback](const Rational& t) {
                 py::gil_scoped_acquire lock;
@@ -197,7 +198,7 @@ void export_continuous_signals(py::module& m) {
         }));
     using ValidatedInterface = ContinuousTimeSignalInterface<ValidatedTag>;
     using ValidatedSignal = FunctionalContinuousTimeSignal<ValidatedTag>;
-    py::class_<ValidatedInterface>(m, "ValidatedContinuousTimeSignalInterface")
+    py::class_<ValidatedInterface, std::shared_ptr<ValidatedInterface>>(m, "ValidatedContinuousTimeSignalInterface")
         .def("space", &ValidatedInterface::space, py::return_value_policy::copy)
         .def("domain", [](const ValidatedInterface& s) { return endpoints(s.domain()); })
         .def("evaluate", [](const ValidatedInterface& s, const py::object& t) { return s.evaluate(exact_time(t)); })
@@ -208,7 +209,7 @@ void export_continuous_signals(py::module& m) {
             }
             return s.evaluate_range(f, exact_time(t));
         });
-    py::class_<ValidatedSignal, ValidatedInterface>(m, "ValidatedContinuousTimeSignal")
+    py::class_<ValidatedSignal, ValidatedInterface, std::shared_ptr<ValidatedSignal>>(m, "ValidatedContinuousTimeSignal")
         .def(py::init([](const RealSpace& space, const py::object& domain, py::function point, py::function range) {
             return ValidatedSignal(space, physical_interval(domain), [point](const Rational& t) {
                     py::gil_scoped_acquire lock;
@@ -218,6 +219,9 @@ void export_continuous_signals(py::module& m) {
         }));
 }
 } // namespace
+
+void stl_family_submodule(py::module&, Rational (*)(const py::handle&));
+
 void stl_submodule(py::module& m) {
     py::class_<STLTimeInterval>(m, "STLTimeInterval")
         .def(py::init([](const py::object& a, const py::object& b) { return STLTimeInterval(exact_time(a), exact_time(b)); }))
@@ -306,6 +310,7 @@ void stl_submodule(py::module& m) {
              py::arg("maximum_step") = py::cast(Rational(1, 10)), py::arg("maximum_evaluations") = 100000u)
         .def("maximum_step", &STLContinuousMonitorOptions::maximum_step, py::return_value_policy::copy)
         .def("maximum_evaluations", &STLContinuousMonitorOptions::maximum_evaluations);
+    stl_family_submodule(m, exact_time);
     using ApproximateContinuous = ContinuousTimeSignalInterface<ApproximateTag>;
     using ValidatedContinuous = ContinuousTimeSignalInterface<ValidatedTag>;
     m.def("satisfies", [](const STLFormula& f, const ApproximateContinuous& s, const py::object& t, const STLContinuousMonitorOptions& options) { return satisfies(f, s, exact_time(t), options); }, py::arg("formula"), py::arg("signal"), py::arg("time"), py::arg("options") = STLContinuousMonitorOptions());

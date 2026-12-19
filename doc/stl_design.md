@@ -181,3 +181,38 @@ refined alternatives. Initial candidates are considered before their children;
 exhaustion cannot be interpreted as a refutation. A complete refuting cover
 may consume exactly the cover budget, whereas a further unvisited piece
 prevents a coverage proof. C++ regressions exercise both budget boundaries.
+
+## Python quantified family interface
+
+The three validated signal domains expose their native family and witness
+interface types plus concrete Python callback providers, named
+SampledSignalFamily, DiscreteTimeSignalFamily, ContinuousTimeSignalFamily
+and their corresponding SignalWitnessCandidate classes. A family takes
+optional cover and witnesses factories. The cover factory returns
+(iterable, complete), where complete is a bool or a zero-argument bool
+callback evaluated only after traversal finishes. Witnesses returns an
+iterable of candidate objects. None means unavailable evidence, never
+certified emptiness. Iteration stops at the native visitor's cancellation.
+A candidate takes certify (return a validated signal or None) and optional
+refine (return an iterable of candidates). The provider must supply the
+same mathematical guarantees as in C++; these callbacks are not an
+independent numerical certification algorithm.
+
+Python exports A/E, all/exists, find_signal_witness and the three work
+limits for every native domain, including the continuous grid options.
+All functions invoke the existing C++ monitor. Signal and candidate
+bindings use shared holders so callbacks may produce temporary objects
+and search may return the same candidate handle without losing ownership.
+Treat certified oracles as read-only. Downstream bindings deriving from
+STL signal interfaces must use matching shared holders. Direct cover
+visiting is exposed on Python-owned providers only, since a generic native
+provider may offer a borrowed stack-local oracle; retaining that object
+in Python would be unsafe. Native families still support all monitoring
+functions and owning witness visitation. Callbacks run synchronously
+under the Python GIL. No Evolution dependencies enter STL.
+
+The Python smoke test now also checks the quantified bindings in each
+signal domain, including lazy factories, candidate identity, refinement,
+empty versus absent evidence and options. The Python tutorial illustrates
+an outer cover with both satisfying and violating certified witnesses.
+The detailed numerical and search regressions remain in C++.

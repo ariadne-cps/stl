@@ -35,3 +35,22 @@ print("Smooth grid robustness:", robustness(property_formula, continuous, 0, smo
 print("Smoothing enclosure on grid:", smooth_robustness_enclosure(property_formula, continuous, 0, smooth_semantics, options))
 for delay, gradient in robustness_gradient(property_formula, continuous, 0, smooth_semantics, options):
     print("Validated grid sensitivity at delay", delay, ":", gradient)
+
+# Quantify over two physically possible constant signals, x(t)=1 and x(t)=-1.
+def constant_signal(value):
+    def box():
+        endpoint = FloatDP(value, dp)
+        return FloatDPExactBox([FloatDPExactInterval(endpoint, endpoint)])
+    return ValidatedContinuousTimeSignal(RealSpace([x]), (0, 2),
+                                         lambda t: box(), lambda interval: box())
+
+positive, negative = constant_signal(1), constant_signal(-1)
+positive_witness = ContinuousTimeSignalWitnessCandidate(lambda: positive)
+negative_witness = ContinuousTimeSignalWitnessCandidate(lambda: negative)
+family = ContinuousTimeSignalFamily(
+    cover=lambda: ([positive, negative], True),
+    witnesses=lambda: [positive_witness, negative_witness],
+)
+print("All constant signals satisfy:", A(property_formula, family, 0, continuous=options))
+print("Some constant signal satisfies:", E(property_formula, family, 0, continuous=options))
+assert find_signal_witness(property_formula, family, 0, continuous=options) is positive_witness
