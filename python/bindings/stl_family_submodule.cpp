@@ -188,11 +188,9 @@ void export_family(py::module& m, const char* family_interface, const char* fami
         .def(py::init<py::object, py::object>(), py::arg("certify"), py::arg("refine") = py::none());
 
     py::class_<Family, std::shared_ptr<Family>>(m, family_interface)
-        .def("visit_witness_candidates", [](const Family& family, const py::function& visitor) {
-            family.visit_witness_candidates([&](const typename Family::WitnessHandle& candidate) {
-                return explicit_bool(visitor(py::cast(std::const_pointer_cast<Candidate>(candidate))));
-            });
-        }, py::arg("visitor"));
+        .def("visit_witness_candidates", [](const Family& family, const py::function& visitor) { family.visit_witness_candidates([&](const typename Family::WitnessHandle& candidate) {
+                                                                                                     return explicit_bool(visitor(py::cast(std::const_pointer_cast<Candidate>(candidate))));
+                                                                                                 }); }, py::arg("visitor"));
     // A native cover visitor can receive a borrowed stack-local oracle.
     // Expose direct Python cover traversal only on the owning Python
     // provider, rather than let a borrowed native oracle escape to Python.
@@ -215,11 +213,7 @@ void export_family(py::module& m, const char* family_interface, const char* fami
         for (const auto* name: {"exists", "E"})
             m.def(name, existential, py::arg("formula"), py::arg("family"), py::arg("time"),
                   py::arg("options") = STLSignalFamilyMonitorOptions(), py::arg("continuous") = STLContinuousMonitorOptions());
-        m.def("find_signal_witness", [time](const STLFormula& f, const Family& family, const py::object& t,
-                                          const STLSignalFamilyMonitorOptions& options, const STLContinuousMonitorOptions& continuous) {
-            return std::const_pointer_cast<Candidate>(Ariadne::find_signal_witness(f, family, time(t), options, continuous));
-        }, py::arg("formula"), py::arg("family"), py::arg("time"),
-           py::arg("options") = STLSignalFamilyMonitorOptions(), py::arg("continuous") = STLContinuousMonitorOptions());
+        m.def("find_signal_witness", [time](const STLFormula& f, const Family& family, const py::object& t, const STLSignalFamilyMonitorOptions& options, const STLContinuousMonitorOptions& continuous) { return std::const_pointer_cast<Candidate>(Ariadne::find_signal_witness(f, family, time(t), options, continuous)); }, py::arg("formula"), py::arg("family"), py::arg("time"), py::arg("options") = STLSignalFamilyMonitorOptions(), py::arg("continuous") = STLContinuousMonitorOptions());
     } else {
         const auto universal = [time](const STLFormula& f, const Family& family, const py::object& t,
                                       const STLSignalFamilyMonitorOptions& options) {
@@ -235,10 +229,7 @@ void export_family(py::module& m, const char* family_interface, const char* fami
         for (const auto* name: {"exists", "E"})
             m.def(name, existential, py::arg("formula"), py::arg("family"), py::arg("time"),
                   py::arg("options") = STLSignalFamilyMonitorOptions());
-        m.def("find_signal_witness", [time](const STLFormula& f, const Family& family, const py::object& t,
-                                          const STLSignalFamilyMonitorOptions& options) {
-            return std::const_pointer_cast<Candidate>(Ariadne::find_signal_witness(f, family, time(t), options));
-        }, py::arg("formula"), py::arg("family"), py::arg("time"), py::arg("options") = STLSignalFamilyMonitorOptions());
+        m.def("find_signal_witness", [time](const STLFormula& f, const Family& family, const py::object& t, const STLSignalFamilyMonitorOptions& options) { return std::const_pointer_cast<Candidate>(Ariadne::find_signal_witness(f, family, time(t), options)); }, py::arg("formula"), py::arg("family"), py::arg("time"), py::arg("options") = STLSignalFamilyMonitorOptions());
     }
 }
 
@@ -247,17 +238,18 @@ void export_family(py::module& m, const char* family_interface, const char* fami
 void stl_family_submodule(py::module& m, TimeConversion time) {
     py::class_<STLSignalFamilyMonitorOptions>(m, "STLSignalFamilyMonitorOptions")
         .def(py::init([](SizeType cover, SizeType witnesses, SizeType depth) {
-            return STLSignalFamilyMonitorOptions{cover, witnesses, depth};
-        }), py::arg("maximum_cover_signals") = 256u, py::arg("maximum_witness_candidates") = 256u,
-            py::arg("maximum_refinement_depth") = 8u)
+                 return STLSignalFamilyMonitorOptions{cover, witnesses, depth};
+             }),
+             py::arg("maximum_cover_signals") = 256u, py::arg("maximum_witness_candidates") = 256u,
+             py::arg("maximum_refinement_depth") = 8u)
         .def_readwrite("maximum_cover_signals", &STLSignalFamilyMonitorOptions::maximum_cover_signals)
         .def_readwrite("maximum_witness_candidates", &STLSignalFamilyMonitorOptions::maximum_witness_candidates)
         .def_readwrite("maximum_refinement_depth", &STLSignalFamilyMonitorOptions::maximum_refinement_depth);
 
     export_family<SampledSignalInterface<ValidatedTag>>(m, "SampledSignalFamilyInterface", "SampledSignalFamily",
-        "SampledSignalWitnessCandidateInterface", "SampledSignalWitnessCandidate", time);
+                                                        "SampledSignalWitnessCandidateInterface", "SampledSignalWitnessCandidate", time);
     export_family<DiscreteTimeSignalInterface<ValidatedTag>>(m, "DiscreteTimeSignalFamilyInterface", "DiscreteTimeSignalFamily",
-        "DiscreteTimeSignalWitnessCandidateInterface", "DiscreteTimeSignalWitnessCandidate", time);
+                                                             "DiscreteTimeSignalWitnessCandidateInterface", "DiscreteTimeSignalWitnessCandidate", time);
     export_family<ContinuousTimeSignalInterface<ValidatedTag>>(m, "ContinuousTimeSignalFamilyInterface", "ContinuousTimeSignalFamily",
-        "ContinuousTimeSignalWitnessCandidateInterface", "ContinuousTimeSignalWitnessCandidate", time);
+                                                               "ContinuousTimeSignalWitnessCandidateInterface", "ContinuousTimeSignalWitnessCandidate", time);
 }
