@@ -30,9 +30,9 @@
 #include <vector>
 
 #include "pybind11.hpp"
+#include "stl_precision_bindings.hpp"
 
 #include "ariadne-stl.hpp"
-#include "stl_precision_bindings.hpp"
 
 using namespace Ariadne;
 namespace py = pybind11;
@@ -188,8 +188,9 @@ void export_family(py::module& m, const char* family_interface, const char* fami
         });
     py::class_<PythonCandidate, Candidate, std::shared_ptr<PythonCandidate>>(m, candidate_name)
         .def(py::init([](py::object certify, py::object refine, const py::object& precision) {
-            return std::make_shared<PythonCandidate>(std::move(certify), std::move(refine), STLPython::precision_from_python(precision));
-        }), py::arg("certify"), py::arg("refine") = py::none(), py::arg("precision") = py::cast(dp));
+                 return std::make_shared<PythonCandidate>(std::move(certify), std::move(refine), STLPython::precision_from_python(precision));
+             }),
+             py::arg("certify"), py::arg("refine") = py::none(), py::arg("precision") = py::cast(dp));
 
     py::class_<Family, std::shared_ptr<Family>>(m, family_interface)
         .def("precision", [](const Family& family) { return STLPython::native_to_python(family.precision()); })
@@ -201,8 +202,9 @@ void export_family(py::module& m, const char* family_interface, const char* fami
     // provider, rather than let a borrowed native oracle escape to Python.
     py::class_<PythonFamily, Family, std::shared_ptr<PythonFamily>>(m, family_name)
         .def(py::init([](py::object cover, py::object witnesses, const py::object& precision) {
-            return std::make_shared<PythonFamily>(std::move(cover), std::move(witnesses), STLPython::precision_from_python(precision));
-        }), py::arg("cover") = py::none(), py::arg("witnesses") = py::none(), py::arg("precision") = py::cast(dp))
+                 return std::make_shared<PythonFamily>(std::move(cover), std::move(witnesses), STLPython::precision_from_python(precision));
+             }),
+             py::arg("cover") = py::none(), py::arg("witnesses") = py::none(), py::arg("precision") = py::cast(dp))
         .def("visit_cover", &PythonFamily::visit_python_cover, py::arg("visitor"));
 
     if constexpr (Same<Signal, ContinuousTimeSignalInterface<ValidatedTag>>) {

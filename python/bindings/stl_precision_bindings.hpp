@@ -47,7 +47,8 @@ template<class... X>
 pybind11::object native_to_python(const std::variant<X...>& value) {
     return std::visit([](const auto& concrete) {
         return pybind11::cast(concrete, pybind11::return_value_policy::copy);
-    }, value);
+    },
+                      value);
 }
 
 } // namespace Ariadne::STLPython

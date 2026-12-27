@@ -175,7 +175,7 @@ void check_signal_state(const STLSampleValue<P>& result, SizeType dimension, con
 
 template<class P, class T>
 std::function<STLSampleValue<P>(const T&)>
-adapt_state_callback(std::function<typename STLSignalTraits<P>::ValueType(const T&)> evaluator) {
+    adapt_state_callback(std::function<typename STLSignalTraits<P>::ValueType(const T&)> evaluator) {
     if (!evaluator) {
         return {};
     }
@@ -331,7 +331,8 @@ STLObservation<ValidatedTag>
             upper = max(upper, result.upper_raw());
         }
         return B(lower, upper);
-    }, signal.precision());
+    },
+                      signal.precision());
 }
 
 template<class P>
@@ -535,8 +536,8 @@ FloatDPApproximationPoint FunctionalContinuousTimeSignal<ApproximateTag>::evalua
 FunctionalContinuousTimeSignal<ValidatedTag>::FunctionalContinuousTimeSignal(
     const RealSpace& space, const RationalInterval& domain, Evaluator evaluator, RangeEvaluator range_evaluator)
     : FunctionalContinuousTimeSignal(space, domain, dp,
-        adapt_state_callback<ValidatedTag, Rational>(std::move(evaluator)),
-        adapt_state_callback<ValidatedTag, RationalInterval>(std::move(range_evaluator))) {}
+                                     adapt_state_callback<ValidatedTag, Rational>(std::move(evaluator)),
+                                     adapt_state_callback<ValidatedTag, RationalInterval>(std::move(range_evaluator))) {}
 
 FunctionalContinuousTimeSignal<ValidatedTag>::FunctionalContinuousTimeSignal(
     const RealSpace& space, const RationalInterval& domain, STLPrecision precision,

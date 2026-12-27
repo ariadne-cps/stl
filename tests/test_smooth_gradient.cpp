@@ -406,7 +406,9 @@ class Fixture : public Ariadne::Testing::ContextFixture {
         const VG empty(pr, VG::Values(std::in_place_type<VG::Entries<FloatMP>>));
         ARIADNE_TESTING_PROVE(std::get<MultiplePrecision>(empty.precision()) == pr);
         ARIADNE_TESTING_PROVE(std::get<VG::Entries<FloatMP>>(empty.values()).empty());
-        const VG::Entries<FloatMP> wrong_bits{{Rational(0), Vector<FloatMPBounds>{FloatMPBounds(1, p53)}}};
+        const VG::Entries<FloatMP> wrong_bits{
+            {Rational(0), Vector<FloatMPBounds>{FloatMPBounds(1, p53)}}
+        };
         ARIADNE_TESTING_EXPECT_THROWS(std::invalid_argument, (void)VG(pr, VG::Values(wrong_bits)));
         ARIADNE_TESTING_EXPECT_THROWS(std::invalid_argument, (void)VG(pr, VG::Values(VG::Entries<FloatDP>{})));
     }

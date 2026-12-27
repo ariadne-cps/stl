@@ -968,13 +968,12 @@ STLObservation<P> quantitative_margin(const STLFormula& f, const Signal& signal,
             return monitor.enclosure(f, t);
         } else {
             return monitor.at(f, t).margin;
-        }
-    }, options...);
+        } }, options...);
 }
 
 template<class P, template<class, class> class Policy, bool Enclosure = false, class Semantics>
 STLRobustnessTrace<P> quantitative_trace(const STLFormula& f, const SampledSignalInterface<P>& signal,
-                                        const Semantics& semantics) {
+                                         const Semantics& semantics) {
     return dispatch_monitor<P, false, Policy>(signal, semantics, [&](auto& monitor) -> STLRobustnessTrace<P> {
         using X = typename std::decay_t<decltype(monitor)>::X;
         std::vector<X> result;
@@ -992,14 +991,13 @@ STLRobustnessTrace<P> quantitative_trace(const STLFormula& f, const SampledSigna
 
 template<class P, bool Continuous, class Signal, class... Options>
 STLRobustnessGradient<P> quantitative_gradient(const STLFormula& f, const Signal& signal,
-                                              const TimeWindow& t, const STLSmoothSemantics& semantics,
-                                              const Options&... options) {
+                                               const TimeWindow& t, const STLSmoothSemantics& semantics,
+                                               const Options&... options) {
     return dispatch_monitor<P, Continuous, SmoothPolicy>(signal, semantics, [&](auto& monitor) -> STLRobustnessGradient<P> {
         auto result = monitor.gradient(f, t);
         using Result = decltype(result);
         using Values = typename STLRobustnessGradient<P>::Values;
-        return STLRobustnessGradient<P>(signal.precision(), Values(std::in_place_type<Result>, std::move(result)));
-    }, options...);
+        return STLRobustnessGradient<P>(signal.precision(), Values(std::in_place_type<Result>, std::move(result))); }, options...);
 }
 
 } // namespace
@@ -1028,9 +1026,7 @@ STLObservation<ApproximateTag> smooth_robustness(const STLFormula& f, const Samp
 }
 
 Bool satisfies(const STLFormula& f, const ContinuousTimeSignalInterface<ApproximateTag>& s, const Rational& t, const STLContinuousMonitorOptions& grid) {
-    return dispatch_monitor<ApproximateTag, true, SatisfactionPolicy>(s, STLStandardSemantics(), [&](auto& monitor) {
-        return monitor.at(f, {t, t});
-    }, grid);
+    return dispatch_monitor<ApproximateTag, true, SatisfactionPolicy>(s, STLStandardSemantics(), [&](auto& monitor) { return monitor.at(f, {t, t}); }, grid);
 }
 FloatDPApproximation robustness(const STLFormula& f, const ContinuousTimeSignalInterface<ApproximateTag>& s, const Rational& t, const STLContinuousMonitorOptions& grid) {
     return robustness(f, s, t, STLStandardSemantics(), grid);
@@ -1082,9 +1078,7 @@ STLObservation<ValidatedTag> smooth_robustness_bounds(const STLFormula& f, const
 }
 
 ValidatedKleenean satisfies(const STLFormula& f, const ContinuousTimeSignalInterface<ValidatedTag>& s, const Rational& t, const STLContinuousMonitorOptions& grid) {
-    return dispatch_monitor<ValidatedTag, true, SatisfactionPolicy>(s, STLStandardSemantics(), [&](auto& monitor) {
-        return monitor.at(f, {t, t});
-    }, grid);
+    return dispatch_monitor<ValidatedTag, true, SatisfactionPolicy>(s, STLStandardSemantics(), [&](auto& monitor) { return monitor.at(f, {t, t}); }, grid);
 }
 FloatDPBounds robustness(const STLFormula& f, const ContinuousTimeSignalInterface<ValidatedTag>& s, const Rational& t, const STLContinuousMonitorOptions& grid) {
     return robustness(f, s, t, STLStandardSemantics(), grid);
@@ -1113,9 +1107,7 @@ STLObservation<ValidatedTag> smooth_robustness_bounds(const STLFormula& f, const
 }
 
 ValidatedKleenean satisfies(const STLFormula& f, const ContinuousTimeSignalInterface<ValidatedTag>& s, const RationalInterval& t, const STLContinuousMonitorOptions& grid) {
-    return dispatch_monitor<ValidatedTag, true, SatisfactionPolicy>(s, STLStandardSemantics(), [&](auto& monitor) {
-        return monitor.at(f, {t.lower_bound(), t.upper_bound()});
-    }, grid);
+    return dispatch_monitor<ValidatedTag, true, SatisfactionPolicy>(s, STLStandardSemantics(), [&](auto& monitor) { return monitor.at(f, {t.lower_bound(), t.upper_bound()}); }, grid);
 }
 FloatDPBounds robustness(const STLFormula& f, const ContinuousTimeSignalInterface<ValidatedTag>& s, const RationalInterval& t, const STLContinuousMonitorOptions& grid) {
     return robustness(f, s, t, STLStandardSemantics(), grid);
@@ -1195,7 +1187,7 @@ std::vector<FloatDPBounds> smooth_robustness_enclosure_trace(const STLFormula& f
     return std::get<std::vector<FloatDPBounds>>(smooth_robustness_bounds_trace(f, s, semantics).values());
 }
 STLRobustnessTrace<ValidatedTag> smooth_robustness_bounds_trace(const STLFormula& f, const SampledSignalInterface<ValidatedTag>& s,
-                                                             const STLSmoothSemantics& semantics) {
+                                                                const STLSmoothSemantics& semantics) {
     return quantitative_trace<ValidatedTag, SmoothPolicy, true>(f, s, semantics);
 }
 

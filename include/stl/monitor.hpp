@@ -129,11 +129,12 @@ class STLRobustnessTrace {
             for (const auto& value: data) {
                 stl_require_precision(value, *pr);
             }
-        }, _values);
+        },
+                   _values);
     }
-    const STLPrecision& precision() const & { return _precision; }
+    const STLPrecision& precision() const& { return _precision; }
     STLPrecision precision() && { return _precision; }
-    const Values& values() const & { return _values; }
+    const Values& values() const& { return _values; }
     Values values() && { return std::move(_values); }
 };
 
@@ -143,7 +144,7 @@ STLObservation<ApproximateTag> standard_robustness(const STLFormula&, const Samp
 STLObservation<ValidatedTag> standard_robustness(const STLFormula&, const SampledSignalInterface<ValidatedTag>&, const Rational&);
 /** @brief Standard approximate continuous robustness on the relative-time grid. */
 STLObservation<ApproximateTag> standard_robustness(const STLFormula&, const ContinuousTimeSignalInterface<ApproximateTag>&, const Rational&,
-                                                  const STLContinuousMonitorOptions& = STLContinuousMonitorOptions());
+                                                   const STLContinuousMonitorOptions& = STLContinuousMonitorOptions());
 /** @brief Standard validated continuous robustness including interior time cells. */
 STLObservation<ValidatedTag> standard_robustness(const STLFormula&, const ContinuousTimeSignalInterface<ValidatedTag>&, const Rational&,
                                                  const STLContinuousMonitorOptions& = STLContinuousMonitorOptions());
@@ -157,42 +158,42 @@ STLRobustnessTrace<ValidatedTag> standard_robustness_trace(const STLFormula&, co
 
 /** @brief Conventional smooth robustness at the trace's precision. */
 STLObservation<ApproximateTag> smooth_robustness(const STLFormula&, const SampledSignalInterface<ApproximateTag>&, const Rational&,
-    const STLSmoothSemantics& = STLSmoothSemantics());
+                                                 const STLSmoothSemantics& = STLSmoothSemantics());
 /** @brief Conventional smooth robustness at the trace's precision. */
 STLObservation<ValidatedTag> smooth_robustness(const STLFormula&, const SampledSignalInterface<ValidatedTag>&, const Rational&,
-    const STLSmoothSemantics& = STLSmoothSemantics());
+                                               const STLSmoothSemantics& = STLSmoothSemantics());
 /** @brief Enclose standard and conventional smooth robustness of the evaluated grid, including smoothing bias. */
 STLObservation<ValidatedTag> smooth_robustness_bounds(const STLFormula&, const SampledSignalInterface<ValidatedTag>&, const Rational&,
-    const STLSmoothSemantics& = STLSmoothSemantics());
+                                                      const STLSmoothSemantics& = STLSmoothSemantics());
 /** @brief Conventional smooth robustness at the trace's precision. */
 STLObservation<ApproximateTag> smooth_robustness(const STLFormula&, const ContinuousTimeSignalInterface<ApproximateTag>&, const Rational&,
-    const STLSmoothSemantics& = STLSmoothSemantics(),
-    const STLContinuousMonitorOptions& = STLContinuousMonitorOptions());
+                                                 const STLSmoothSemantics& = STLSmoothSemantics(),
+                                                 const STLContinuousMonitorOptions& = STLContinuousMonitorOptions());
 /** @brief Conventional smooth robustness at the trace's precision. */
 STLObservation<ValidatedTag> smooth_robustness(const STLFormula&, const ContinuousTimeSignalInterface<ValidatedTag>&, const Rational&,
-    const STLSmoothSemantics& = STLSmoothSemantics(),
-    const STLContinuousMonitorOptions& = STLContinuousMonitorOptions());
+                                               const STLSmoothSemantics& = STLSmoothSemantics(),
+                                               const STLContinuousMonitorOptions& = STLContinuousMonitorOptions());
 /** @brief Enclose standard and conventional smooth robustness of the evaluated grid, including smoothing bias. */
 STLObservation<ValidatedTag> smooth_robustness_bounds(const STLFormula&, const ContinuousTimeSignalInterface<ValidatedTag>&, const Rational&,
-    const STLSmoothSemantics& = STLSmoothSemantics(),
-    const STLContinuousMonitorOptions& = STLContinuousMonitorOptions());
+                                                      const STLSmoothSemantics& = STLSmoothSemantics(),
+                                                      const STLContinuousMonitorOptions& = STLContinuousMonitorOptions());
 /** @brief Conventional smooth robustness at the trace's precision. */
 STLObservation<ValidatedTag> smooth_robustness(const STLFormula&, const ContinuousTimeSignalInterface<ValidatedTag>&, const RationalInterval&,
-    const STLSmoothSemantics& = STLSmoothSemantics(),
-    const STLContinuousMonitorOptions& = STLContinuousMonitorOptions());
+                                               const STLSmoothSemantics& = STLSmoothSemantics(),
+                                               const STLContinuousMonitorOptions& = STLContinuousMonitorOptions());
 /** @brief Enclose standard and conventional smooth robustness of the evaluated grid, including smoothing bias. */
 STLObservation<ValidatedTag> smooth_robustness_bounds(const STLFormula&, const ContinuousTimeSignalInterface<ValidatedTag>&, const RationalInterval&,
-    const STLSmoothSemantics& = STLSmoothSemantics(),
-    const STLContinuousMonitorOptions& = STLContinuousMonitorOptions());
+                                                      const STLSmoothSemantics& = STLSmoothSemantics(),
+                                                      const STLContinuousMonitorOptions& = STLContinuousMonitorOptions());
 /** @brief Conventional smooth robustness trace retaining the input precision. */
 STLRobustnessTrace<ApproximateTag> smooth_robustness_trace(const STLFormula&, const SampledSignalInterface<ApproximateTag>&,
-    const STLSmoothSemantics& = STLSmoothSemantics());
+                                                           const STLSmoothSemantics& = STLSmoothSemantics());
 /** @brief Conventional smooth robustness trace retaining the input precision. */
 STLRobustnessTrace<ValidatedTag> smooth_robustness_trace(const STLFormula&, const SampledSignalInterface<ValidatedTag>&,
-    const STLSmoothSemantics& = STLSmoothSemantics());
+                                                         const STLSmoothSemantics& = STLSmoothSemantics());
 /** @brief Bias-inclusive robustness enclosures retaining the input precision. */
 STLRobustnessTrace<ValidatedTag> smooth_robustness_bounds_trace(const STLFormula&, const SampledSignalInterface<ValidatedTag>&,
-    const STLSmoothSemantics& = STLSmoothSemantics());
+                                                                const STLSmoothSemantics& = STLSmoothSemantics());
 
 /** @brief Work limits for quantified monitoring of a physical signal family.
  *  @details The witness budget is shared across initial and refined

@@ -373,7 +373,7 @@ class Fixture : public Ariadne::Testing::ContextFixture {
         using CS = ContinuousTimeSignalInterface<ValidatedTag>;
         const auto discrete = std::make_shared<D>(space, Integer(3), 2u, pr, [pr, above](const Integer&) {
             return D::SampleValueType(std::in_place_type<STLMPState<ValidatedTag>>,
-                STLMPState<ValidatedTag>{FloatMPBounds(above, above, pr)});
+                                      STLMPState<ValidatedTag>{FloatMPBounds(above, above, pr)});
         });
         TestSignalFamily<DS> df(pr);
         df.cover = {discrete};
@@ -387,7 +387,7 @@ class Fixture : public Ariadne::Testing::ContextFixture {
         const RationalInterval domain(Rational(0), Rational(1));
         const auto box = [pr, above](const auto&) {
             return C::SampleValueType(std::in_place_type<STLMPState<ValidatedTag>>,
-                STLMPState<ValidatedTag>{FloatMPBounds(above, above, pr)});
+                                      STLMPState<ValidatedTag>{FloatMPBounds(above, above, pr)});
         };
         const auto continuous = std::make_shared<C>(space, domain, pr, box, box);
         TestSignalFamily<CS> cf(pr);

@@ -75,11 +75,12 @@ class STLRobustnessGradient {
                     stl_require_precision(vector.get(i), *pr);
                 }
             }
-        }, _values);
+        },
+                   _values);
     }
-    const STLPrecision& precision() const & { return _precision; }
+    const STLPrecision& precision() const& { return _precision; }
     STLPrecision precision() && { return _precision; }
-    const Values& values() const & { return _values; }
+    const Values& values() const& { return _values; }
     Values values() && { return std::move(_values); }
 };
 

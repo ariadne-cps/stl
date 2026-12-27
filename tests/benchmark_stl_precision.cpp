@@ -90,6 +90,7 @@ class BenchmarkTrace final : public SampledSignalInterface<P> {
 class BenchmarkWitness final : public SampledSignalFamilyInterface::WitnessCandidate {
     using Base = SignalWitnessCandidateInterface<SampledSignalInterface<ValidatedTag>>;
     SignalHandle _signal;
+
   public:
     explicit BenchmarkWitness(SignalHandle signal)
         : Base(signal->precision()), _signal(std::move(signal)) {}
@@ -101,6 +102,7 @@ class BenchmarkFamily final : public SampledSignalFamilyInterface {
     SignalHandle _first;
     SignalHandle _second;
     WitnessHandle _witness;
+
   public:
     BenchmarkFamily(SignalHandle first, SignalHandle second)
         : SampledSignalFamilyInterface(first->precision()), _first(std::move(first)), _second(std::move(second)),
@@ -124,7 +126,8 @@ SizeType positive_margin(const std::variant<X...>& value) {
         } else {
             return is_finite(concrete.lower_raw()) && is_finite(concrete.upper_raw()) && concrete.lower_raw() > 0 ? 1u : 0u;
         }
-    }, value);
+    },
+                      value);
 }
 
 template<class Result>
@@ -190,47 +193,29 @@ void run(const char* label, typename Float::PrecisionType pr, SizeType repetitio
         for (SizeType i = 0; i < sample_count; ++i) {
             result += positive_margin(signal.observe(f, i));
         }
-        return result;
-    }, counter);
+        return result; }, counter);
     measure(label, paradigm, "qualitative", repetitions, [&]() -> SizeType {
         const auto result = satisfies(formula, signal, 0);
         if constexpr (Same<P, ApproximateTag>) {
             return result ? 1u : 0u;
         } else {
             return definitely(result) ? 1u : 0u;
-        }
-    }, counter);
-    measure(label, paradigm, "standard", repetitions, [&]() {
-        return positive_margin(standard_robustness(formula, signal, 0));
-    }, counter);
-    measure(label, paradigm, "smooth", repetitions, [&]() {
-        return positive_margin(smooth_robustness(formula, signal, 0, smooth));
-    }, counter);
-    measure(label, paradigm, "standard_trace", repetitions, [&]() {
-        return result_size(standard_robustness_trace(formula, signal));
-    }, counter);
-    measure(label, paradigm, "smooth_trace", repetitions, [&]() {
-        return result_size(smooth_robustness_trace(formula, signal, smooth));
-    }, counter);
-    measure(label, paradigm, "gradient", repetitions, [&]() {
-        return result_size(smooth_robustness_gradient(formula, signal, 0, smooth));
-    }, counter);
+        } }, counter);
+    measure(label, paradigm, "standard", repetitions, [&]() { return positive_margin(standard_robustness(formula, signal, 0)); }, counter);
+    measure(label, paradigm, "smooth", repetitions, [&]() { return positive_margin(smooth_robustness(formula, signal, 0, smooth)); }, counter);
+    measure(label, paradigm, "standard_trace", repetitions, [&]() { return result_size(standard_robustness_trace(formula, signal)); }, counter);
+    measure(label, paradigm, "smooth_trace", repetitions, [&]() { return result_size(smooth_robustness_trace(formula, signal, smooth)); }, counter);
+    measure(label, paradigm, "gradient", repetitions, [&]() { return result_size(smooth_robustness_gradient(formula, signal, 0, smooth)); }, counter);
 
     if constexpr (Same<P, ValidatedTag>) {
-        measure(label, paradigm, "smooth_bounds", repetitions, [&]() {
-            return positive_margin(smooth_robustness_bounds(formula, signal, 0, smooth));
-        }, counter);
+        measure(label, paradigm, "smooth_bounds", repetitions, [&]() { return positive_margin(smooth_robustness_bounds(formula, signal, 0, smooth)); }, counter);
         // Each candidate encloses an explicitly generated exact dyadic
         // trajectory. The two outer pieces cover this two-trajectory family.
         const auto second = std::make_shared<Trace>(space, pr, Rational(1, 8));
         const BenchmarkFamily family(trace, second);
         const auto both = [&]() { return trace->observations() + second->observations(); };
-        measure(label, paradigm, "forall_two_traces", repetitions, [&]() -> SizeType {
-            return definitely(A(formula, family, 0)) ? 1u : 0u;
-        }, both);
-        measure(label, paradigm, "exists_witness", repetitions, [&]() -> SizeType {
-            return definitely(E(formula, family, 0)) ? 1u : 0u;
-        }, both);
+        measure(label, paradigm, "forall_two_traces", repetitions, [&]() -> SizeType { return definitely(A(formula, family, 0)) ? 1u : 0u; }, both);
+        measure(label, paradigm, "exists_witness", repetitions, [&]() -> SizeType { return definitely(E(formula, family, 0)) ? 1u : 0u; }, both);
     }
 }
 

@@ -118,7 +118,8 @@ void stl_require_observation_precision(const std::variant<X...>& observation, co
             throw std::invalid_argument("STL numerical precision mismatch");
         }
         stl_require_precision(value, *expected);
-    }, observation);
+    },
+               observation);
 }
 
 /** @brief Shared precision metadata for the public signal interfaces. */

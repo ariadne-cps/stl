@@ -47,13 +47,15 @@ void print_gradient(const STLRobustnessGradient<P>& gradient) {
         for (const auto& entry: entries) {
             std::cout << "Sensitivity at delay " << entry.first << ": " << entry.second << '\n';
         }
-    }, gradient.values());
+    },
+               gradient.values());
 }
 
 // Each of these candidates represents one explicitly constructed physical
 // trajectory. Its certification is not inferred from an arbitrary outer box.
 class ConstantTraceWitness final : public SampledSignalFamilyInterface::WitnessCandidate {
     SignalHandle _signal;
+
   public:
     explicit ConstantTraceWitness(SignalHandle signal)
         : SignalWitnessCandidateInterface<SampledSignalInterface<ValidatedTag>>(signal->precision()), _signal(std::move(signal)) {}
@@ -66,6 +68,7 @@ class TwoTraceFamily final : public SampledSignalFamilyInterface {
     SignalHandle _second;
     WitnessHandle _first_witness;
     WitnessHandle _second_witness;
+
   public:
     TwoTraceFamily(SignalHandle first, SignalHandle second)
         : SampledSignalFamilyInterface(first->precision()), _first(std::move(first)), _second(std::move(second)),

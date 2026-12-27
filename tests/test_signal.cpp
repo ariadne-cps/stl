@@ -298,12 +298,12 @@ class Fixture : public Ariadne::Testing::ContextFixture {
             const Approximate::NativeEvaluator point = [pr, delta](const Integer& k) {
                 const Rational state = Rational(1) + Rational(k) * delta;
                 return Approximate::SampleValueType(std::in_place_type<STLMPState<ApproximateTag>>,
-                                                     STLMPState<ApproximateTag>{FloatMPApproximation(state, pr)});
+                                                    STLMPState<ApproximateTag>{FloatMPApproximation(state, pr)});
             };
             const Validated::NativeEvaluator box = [pr, delta](const Integer& k) {
                 const Rational state = Rational(1) + Rational(k) * delta;
                 return Validated::SampleValueType(std::in_place_type<STLMPState<ValidatedTag>>,
-                                                   STLMPState<ValidatedTag>{FloatMPBounds(state, state, pr)});
+                                                  STLMPState<ValidatedTag>{FloatMPBounds(state, state, pr)});
             };
             const Approximate approximate(space, Integer(2), 3u, pr, point);
             const Validated validated(space, Integer(2), 3u, pr, box);
@@ -342,7 +342,7 @@ class Fixture : public Ariadne::Testing::ContextFixture {
 
             const Validated wrong_bits(space, Integer(2), 1u, pr, [](const Integer&) {
                 return Validated::SampleValueType(std::in_place_type<STLMPState<ValidatedTag>>,
-                                                   STLMPState<ValidatedTag>{FloatMPBounds(1, MultiplePrecision(64u))});
+                                                  STLMPState<ValidatedTag>{FloatMPBounds(1, MultiplePrecision(64u))});
             });
             ARIADNE_TESTING_EXPECT_THROWS(std::invalid_argument, (void)wrong_bits.observe(f, 0u));
             const auto dp_set = stl_compact_set(FloatDPExactBox{FloatDPExactInterval(FloatDP(1, dp), FloatDP(2, dp))});
@@ -352,7 +352,7 @@ class Fixture : public Ariadne::Testing::ContextFixture {
             ARIADNE_TESTING_EXPECT_THROWS(std::invalid_argument, (void)wrong_type.sample_value(0u));
             const Approximate malformed(space, Integer(2), 1u, pr, [pr](const Integer&) {
                 return Approximate::SampleValueType(std::in_place_type<STLMPState<ApproximateTag>>,
-                                                     STLMPState<ApproximateTag>(0u, FloatMPApproximation(0, pr)));
+                                                    STLMPState<ApproximateTag>(0u, FloatMPApproximation(0, pr)));
             });
             ARIADNE_TESTING_EXPECT_THROWS(std::invalid_argument, (void)malformed.observe(f, 0u));
         }
@@ -365,7 +365,7 @@ class Fixture : public Ariadne::Testing::ContextFixture {
         ARIADNE_TESTING_EXPECT_SAME(std::get<FloatDPBounds>(dp_observation), FloatDPBounds(1, 2, dp));
         const Validated native_mp53(space, Integer(0), 1u, p53, [p53](const Integer&) {
             return Validated::SampleValueType(std::in_place_type<STLMPState<ValidatedTag>>,
-                                               STLMPState<ValidatedTag>{FloatMPBounds(2, 3, p53)});
+                                              STLMPState<ValidatedTag>{FloatMPBounds(2, 3, p53)});
         });
         const auto mp_observation = std::get<FloatMPBounds>(native_mp53.observe(f, 0u));
         ARIADNE_TESTING_PROVE(mp_observation.precision() == p53);
@@ -388,18 +388,18 @@ class Fixture : public Ariadne::Testing::ContextFixture {
             const Approximate::NativeEvaluator point = [pr, delta](const Rational& t) {
                 const Rational x_value = Rational(1) + (Rational(1) + t) * delta;
                 return Approximate::SampleValueType(std::in_place_type<STLMPState<ApproximateTag>>,
-                                                     STLMPState<ApproximateTag>{FloatMPApproximation(x_value, pr)});
+                                                    STLMPState<ApproximateTag>{FloatMPApproximation(x_value, pr)});
             };
             const Validated::NativeEvaluator box = [pr, delta](const Rational& t) {
                 const Rational x_value = Rational(1) + (Rational(1) + t) * delta;
                 return Validated::SampleValueType(std::in_place_type<STLMPState<ValidatedTag>>,
-                                                   STLMPState<ValidatedTag>{FloatMPBounds(x_value, x_value, pr)});
+                                                  STLMPState<ValidatedTag>{FloatMPBounds(x_value, x_value, pr)});
             };
             const Validated::NativeRangeEvaluator range = [pr, delta](const RationalInterval& t) {
                 const Rational lower = Rational(1) + (Rational(1) + t.lower_bound()) * delta;
                 const Rational upper = Rational(1) + (Rational(1) + t.upper_bound()) * delta;
                 return Validated::SampleValueType(std::in_place_type<STLMPState<ValidatedTag>>,
-                                                   STLMPState<ValidatedTag>{FloatMPBounds(lower, upper, pr)});
+                                                  STLMPState<ValidatedTag>{FloatMPBounds(lower, upper, pr)});
             };
             const Approximate approximate(space, domain, pr, point);
             const Validated validated(space, domain, pr, box, range);
@@ -445,18 +445,16 @@ class Fixture : public Ariadne::Testing::ContextFixture {
             ARIADNE_TESTING_EXPECT_THROWS(std::invalid_argument, (void)va.observe(f, RationalInterval(Rational(0), Rational(3))));
             const Validated wrong_bits(space, domain, pr, box, [](const RationalInterval&) {
                 return Validated::SampleValueType(std::in_place_type<STLMPState<ValidatedTag>>,
-                                                   STLMPState<ValidatedTag>{FloatMPBounds(1, MultiplePrecision(64u))});
+                                                  STLMPState<ValidatedTag>{FloatMPBounds(1, MultiplePrecision(64u))});
             });
             ARIADNE_TESTING_EXPECT_THROWS(std::invalid_argument, (void)wrong_bits.observe(f, domain));
             const Approximate wrong_type(space, domain, pr, [](const Rational&) {
                 return Approximate::SampleValueType(std::in_place_type<Approximate::ValueType>,
-                    FloatDPApproximationPoint(Vector<FloatDPApproximation>{FloatDPApproximation(1, dp)}));
+                                                    FloatDPApproximationPoint(Vector<FloatDPApproximation>{FloatDPApproximation(1, dp)}));
             });
             ARIADNE_TESTING_EXPECT_THROWS(std::invalid_argument, (void)wrong_type.observe(f, t));
-            const Validated wrong_dimension(space, domain, pr, [pr](const Rational&) {
-                return Validated::SampleValueType(std::in_place_type<STLMPState<ValidatedTag>>,
-                    STLMPState<ValidatedTag>(0u, FloatMPBounds(0, pr)));
-            }, range);
+            const Validated wrong_dimension(space, domain, pr, [pr](const Rational&) { return Validated::SampleValueType(std::in_place_type<STLMPState<ValidatedTag>>,
+                                                                                                                         STLMPState<ValidatedTag>(0u, FloatMPBounds(0, pr))); }, range);
             ARIADNE_TESTING_EXPECT_THROWS(std::invalid_argument, (void)wrong_dimension.state_at(t));
             ARIADNE_TESTING_EXPECT_THROWS(std::invalid_argument, (void)Validated(space, domain, pr, box, {}));
         }
