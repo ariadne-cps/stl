@@ -286,3 +286,23 @@ producers to demonstrate the sub-DP margin 2^-80, native results, continuous
 state callbacks and certified witness families. Detailed qualification is
 in C++ tests; Python exercises binding contracts with representative
 smoke tests. Performance measurement is a separate local campaign.
+
+
+## Local DP/MP performance campaign
+
+The benchmark_stl_precision target compares DP53, MP53, MP128 and MP256
+using identical sampled numerical observation providers for approximate
+and validated paradigms. Input vectors are generated from exact dyadics,
+not converted from one arithmetic to another. The timed path includes
+public type-erased dispatch, monitor algorithms and native result
+consumption, but not input generation or DP geometry conversion. Fixed
+workloads cover observations, qualitative/standard/smooth monitoring,
+robustness traces, gradients, smoothing bounds and validated families.
+One warm-up and five batches per case produce CSV median/minimum timings,
+observation counts and result signatures; the latter two expose unequal
+workloads. Only local Release runs are used for performance comparison.
+The executable may compile with the tests target but is not registered
+as a CTest test and is not executed in CI. DP53/MP53 is the primary
+comparison; higher bit counts are secondary. No measurement is asserted
+until the maintainer supplies results. This sampled study does not
+establish timings for all continuous or orbit-derived providers.

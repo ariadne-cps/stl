@@ -8,3 +8,9 @@ foreach(TEST ${UNIT_TESTS})
 endforeach()
 add_custom_target(tests)
 add_dependencies(tests ${UNIT_TESTS})
+
+# Compiled with the normal tests target, but never registered with CTest.
+# Timing is a local Release activity on the maintainer's machine.
+add_executable(benchmark_stl_precision benchmark_stl_precision.cpp)
+target_link_libraries(benchmark_stl_precision PRIVATE ariadne-stl stl)
+add_dependencies(tests benchmark_stl_precision)

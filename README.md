@@ -47,6 +47,18 @@ The existing DP-returning C++ `robustness`, `robustness_trace`, `robustness_grad
 
 Standalone C++ and Python tutorials are available in [tutorial/](tutorial/).
 
+## Local precision benchmark
+
+The timing executable is not a CTest test and no CI workflow runs or collects its measurements. Configure a separate Release build and run it locally:
+
+```bash
+cmake -S . -B build-release -DCMAKE_BUILD_TYPE=Release -DBUILD_PYTHON_BINDINGS=OFF
+cmake --build build-release --parallel --target benchmark_stl_precision
+./build-release/tests/benchmark_stl_precision 20 2>&1 | tee stl_precision_benchmark.csv
+```
+
+The optional argument is the number of invocations per batch. The benchmark performs one warm-up and five timed batches per case; it reports median and minimum nanoseconds per invocation, the observed numerical oracle calls per invocation and a result signature. Compare DP53 with MP53 first, then MP128/MP256, using the same machine and executable. The two paradigms use identical typed numerical observation providers, exact dyadic inputs and the same sampled workload (64 states, horizon eight), rather than comparing DP compact-set conversion with MP interval storage. Generation and allocation of input traces are outside timing. Cases measure a batch of 64 atomic observations, qualitative and quantitative monitoring, robustness traces, reverse-mode gradients, validated bias enclosures and two-family quantifiers. Check matching observation counts and result signatures before interpreting timing ratios. This is a fixed sampled-workload comparison, not an isolated measurement of arithmetic alone or a universal performance claim for every producer and continuous-time domain.
+
 ## Contribution guidelines
 
 Contact Luca Geretti (luca.geretti@univr.it).
