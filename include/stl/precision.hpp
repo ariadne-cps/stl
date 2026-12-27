@@ -39,6 +39,20 @@ namespace Ariadne {
 /** @brief Runtime arithmetic selection, retaining the actual MP bit count. */
 using STLPrecision = std::variant<DoublePrecision, MultiplePrecision>;
 
+/** @brief Require identical arithmetic, including the actual MP bit count.
+ *  @details DP53 and MP53 are distinct. No implicit conversion is performed.
+ */
+inline void stl_require_same_precision(const STLPrecision& actual, const STLPrecision& expected) {
+    if (actual.index() != expected.index()) {
+        throw std::invalid_argument("STL numerical precision mismatch");
+    }
+    if (const auto* pr = std::get_if<MultiplePrecision>(&actual)) {
+        if (!(*pr == std::get<MultiplePrecision>(expected))) {
+            throw std::invalid_argument("STL numerical precision mismatch");
+        }
+    }
+}
+
 /** @brief Reject use of a legacy DP-only interface for an MP computation. */
 inline void stl_require_dp(const STLPrecision& precision) {
     if (!std::holds_alternative<DoublePrecision>(precision)) {

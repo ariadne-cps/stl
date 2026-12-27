@@ -55,6 +55,7 @@ class TestSignalCandidate final : public SignalWitnessCandidateInterface<Signal>
     using Base = SignalWitnessCandidateInterface<Signal>;
 
   public:
+    explicit TestSignalCandidate(STLPrecision precision = dp) : Base(precision) {}
     typename Base::SignalHandle signal;
     std::vector<typename Base::Handle> children;
     typename Base::SignalHandle certify() const override { return signal; }
@@ -66,6 +67,7 @@ class TestSignalFamily final : public SignalFamilyInterface<Signal> {
     using Base = SignalFamilyInterface<Signal>;
 
   public:
+    explicit TestSignalFamily(STLPrecision precision = dp) : Base(precision) {}
     bool complete = false;
     std::vector<std::shared_ptr<const Signal>> cover;
     std::vector<typename Base::WitnessHandle> candidates;
@@ -272,6 +274,135 @@ class Fixture : public Ariadne::Testing::ContextFixture {
         ARIADNE_TESTING_PROVE(definitely(E(G(atom, {0, 1}), continuous_family, 0, family_options, continuous_options)));
         ARIADNE_TESTING_PROVE(!possibly(all(G(atom, {0, 1}), continuous_family, 0)));
         ARIADNE_TESTING_PROVE(definitely(exists(G(atom, {0, 1}), continuous_family, 0)));
+    }
+
+    void test_mp_family_precision() {
+        using Signal = SampledSignalInterface<ValidatedTag>;
+        using Candidate = TestSignalCandidate<Signal>;
+        const RealVariable x("x");
+        const RealSpace space({x});
+        const auto atom = predicate(RealExpression(x) > 1);
+        const Rational delta = pow(Rational(2), Int(-80));
+        const Rational above = Rational(1) + delta;
+        const Rational below = Rational(1) - delta;
+        auto dp_signal = std::make_shared<ValidatedSTLSampledSignal>(space);
+        dp_signal->append(0, {FloatDPBounds(above, above, dp)});
+        const auto unknown = [](const ValidatedKleenean& result) {
+            return !definitely(result) && possibly(result);
+        };
+        for (const auto pr: {MultiplePrecision(128u), MultiplePrecision(256u)}) {
+            TestSignalFamily<Signal> family(pr);
+            ARIADNE_TESTING_PROVE(std::get<MultiplePrecision>(family.precision()) == pr);
+            ARIADNE_TESTING_PROVE(unknown(E(atom, family, 0)));
+            family.complete = true;
+            ARIADNE_TESTING_PROVE(!possibly(E(atom, family, 0)));
+            ARIADNE_TESTING_PROVE(definitely(A(atom, family, 0)));
+            auto positive = std::make_shared<ValidatedSTLSampledSignal>(space, pr);
+            auto negative = std::make_shared<ValidatedSTLSampledSignal>(space, pr);
+            auto hull = std::make_shared<ValidatedSTLSampledSignal>(space, pr);
+            positive->append_native(0, STLMPState<ValidatedTag>{FloatMPBounds(above, above, pr)});
+            negative->append_native(0, STLMPState<ValidatedTag>{FloatMPBounds(below, below, pr)});
+            hull->append_native(0, STLMPState<ValidatedTag>{FloatMPBounds(below, above, pr)});
+            family.cover = {positive};
+            ARIADNE_TESTING_PROVE(definitely(A(atom, family, 0)));
+            ARIADNE_TESTING_PROVE(!possibly(E(!atom, family, 0)));
+            family.cover = {negative};
+            ARIADNE_TESTING_PROVE(!possibly(E(atom, family, 0)));
+            family.cover = {positive, negative};
+            ARIADNE_TESTING_PROVE(unknown(E(atom, family, 0)));
+            ARIADNE_TESTING_PROVE(unknown(A(atom, family, 0)));
+            auto witness = std::make_shared<Candidate>(family.precision());
+            witness->signal = positive;
+            auto counterexample = std::make_shared<Candidate>(family.precision());
+            counterexample->signal = negative;
+            auto unresolved = std::make_shared<Candidate>(family.precision());
+            auto uncertain = std::make_shared<Candidate>(family.precision());
+            uncertain->signal = hull;
+            uncertain->children = {witness, counterexample};
+            unresolved->children = {uncertain};
+            family.candidates = {unresolved};
+            ARIADNE_TESTING_PROVE(find_signal_witness(atom, family, 0) == witness);
+            ARIADNE_TESTING_PROVE(find_signal_witness(!atom, family, 0) == counterexample);
+            ARIADNE_TESTING_PROVE(definitely(E(atom, family, 0)));
+            ARIADNE_TESTING_PROVE(!possibly(A(atom, family, 0)));
+            ARIADNE_TESTING_PROVE(!find_signal_witness(atom, family, 0, {0u, 4u, 1u}));
+            ARIADNE_TESTING_PROVE(unknown(E(atom, family, 0, {0u, 1u, 8u})));
+
+            // Every consumed edge of the evidence graph must agree with
+            // the family, even when a mismatching oracle could decide it.
+            auto wrong_bits = std::make_shared<ValidatedSTLSampledSignal>(space, MultiplePrecision(64u));
+            wrong_bits->append_native(0, STLMPState<ValidatedTag>{FloatMPBounds(2, MultiplePrecision(64u))});
+            family.candidates.clear();
+            family.cover = {dp_signal};
+            ARIADNE_TESTING_EXPECT_THROWS(std::invalid_argument, (void)E(atom, family, 0));
+            family.cover = {wrong_bits};
+            ARIADNE_TESTING_EXPECT_THROWS(std::invalid_argument, (void)A(atom, family, 0));
+            family.cover.clear();
+            family.complete = false;
+            auto wrong_candidate = std::make_shared<Candidate>(MultiplePrecision(64u));
+            wrong_candidate->signal = wrong_bits;
+            family.candidates = {wrong_candidate};
+            ARIADNE_TESTING_EXPECT_THROWS(std::invalid_argument, (void)find_signal_witness(atom, family, 0));
+            family.candidates = {unresolved};
+            unresolved->children = {wrong_candidate};
+            ARIADNE_TESTING_EXPECT_THROWS(std::invalid_argument, (void)find_signal_witness(atom, family, 0));
+            unresolved->children = {witness};
+            witness->signal = wrong_bits;
+            ARIADNE_TESTING_EXPECT_THROWS(std::invalid_argument, (void)E(atom, family, 0));
+            witness->signal = dp_signal;
+            ARIADNE_TESTING_EXPECT_THROWS(std::invalid_argument, (void)A(atom, family, 0));
+            // An unvisited child must not be forced past the depth budget.
+            ARIADNE_TESTING_PROVE(!find_signal_witness(atom, family, 0, {0u, 8u, 0u}));
+        }
+        const MultiplePrecision p53(53u);
+        TestSignalFamily<Signal> mp53(p53);
+        mp53.cover = {dp_signal};
+        ARIADNE_TESTING_EXPECT_THROWS(std::invalid_argument, (void)E(atom, mp53, 0));
+    }
+
+    void test_mp_family_time_domains() {
+        const RealVariable x("x");
+        const RealSpace space({x});
+        const auto atom = predicate(RealExpression(x) > 1);
+        const auto formula = G(atom, {0, 1});
+        const MultiplePrecision pr(128u);
+        const Rational above = Rational(1) + pow(Rational(2), Int(-80));
+        using D = FunctionalDiscreteTimeSignal<ValidatedTag>;
+        using DS = DiscreteTimeSignalInterface<ValidatedTag>;
+        using C = FunctionalContinuousTimeSignal<ValidatedTag>;
+        using CS = ContinuousTimeSignalInterface<ValidatedTag>;
+        const auto discrete = std::make_shared<D>(space, Integer(3), 2u, pr, [pr, above](const Integer&) {
+            return D::SampleValueType(std::in_place_type<STLMPState<ValidatedTag>>,
+                STLMPState<ValidatedTag>{FloatMPBounds(above, above, pr)});
+        });
+        TestSignalFamily<DS> df(pr);
+        df.cover = {discrete};
+        df.complete = true;
+        auto dc = std::make_shared<TestSignalCandidate<DS>>(df.precision());
+        dc->signal = discrete;
+        df.candidates = {dc};
+        ARIADNE_TESTING_PROVE(definitely(A(formula, df, 3)));
+        ARIADNE_TESTING_PROVE(definitely(E(formula, df, 3)));
+        ARIADNE_TESTING_PROVE(find_signal_witness(formula, df, 3) == dc);
+        const RationalInterval domain(Rational(0), Rational(1));
+        const auto box = [pr, above](const auto&) {
+            return C::SampleValueType(std::in_place_type<STLMPState<ValidatedTag>>,
+                STLMPState<ValidatedTag>{FloatMPBounds(above, above, pr)});
+        };
+        const auto continuous = std::make_shared<C>(space, domain, pr, box, box);
+        TestSignalFamily<CS> cf(pr);
+        cf.cover = {continuous};
+        cf.complete = true;
+        auto cc = std::make_shared<TestSignalCandidate<CS>>(cf.precision());
+        cc->signal = continuous;
+        cf.candidates = {cc};
+        const STLContinuousMonitorOptions grid(Rational(1, 2));
+        ARIADNE_TESTING_PROVE(definitely(A(formula, cf, 0, {}, grid)));
+        ARIADNE_TESTING_PROVE(definitely(E(formula, cf, 0, {}, grid)));
+        ARIADNE_TESTING_PROVE(find_signal_witness(formula, cf, 0, {}, grid) == cc);
+        auto mismatch = std::make_shared<TestSignalCandidate<CS>>(MultiplePrecision(256u));
+        cf.candidates = {mismatch};
+        ARIADNE_TESTING_EXPECT_THROWS(std::invalid_argument, (void)find_signal_witness(formula, cf, 0, {}, grid));
     }
 
     void test_empty_and_singleton() {
@@ -598,6 +729,8 @@ int main(int argc, char** argv) {
     ARIADNE_TESTING_ADD_TEST(Fixture, test_quantified_signal_families);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_unrestricted_monitor_defaults);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_quantified_time_domains);
+    ARIADNE_TESTING_ADD_TEST(Fixture, test_mp_family_precision);
+    ARIADNE_TESTING_ADD_TEST(Fixture, test_mp_family_time_domains);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_empty_and_singleton);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_until);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_irregular_and_incomplete);

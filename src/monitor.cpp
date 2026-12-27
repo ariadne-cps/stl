@@ -1279,6 +1279,7 @@ typename SignalFamilyInterface<Signal>::WitnessHandle search_signal_witness(
         if (!candidate) {
             throw std::invalid_argument("Null STL witness candidate");
         }
+        stl_require_same_precision(candidate->precision(), family.precision());
         pending.push_back({candidate, depth});
         return pending.size() < options.maximum_witness_candidates - tested;
     };
@@ -1290,6 +1291,7 @@ typename SignalFamilyInterface<Signal>::WitnessHandle search_signal_witness(
         pending.pop_front();
         ++tested;
         if (const auto signal = work.candidate->certify()) {
+            stl_require_same_precision(signal->precision(), work.candidate->precision());
             const auto result = evaluate(*signal);
             if (definitely(result)) {
                 return work.candidate;
@@ -1324,6 +1326,7 @@ ValidatedKleenean quantify_exists(const SignalFamilyInterface<Signal>& family,
             return false;
         }
         ++covered;
+        stl_require_same_precision(signal.precision(), family.precision());
         refuted = !possibly(evaluate(signal));
         return refuted;
     });

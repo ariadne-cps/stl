@@ -43,13 +43,17 @@ namespace Ariadne {
  *  oracle means unresolved feasibility, not emptiness. Refinement may
  *  return any collection of subfamilies; it is not required to cover the
  *  candidate because unsuccessful witness search never proves absence.
+ *  The producer fixes the precision of the candidate, including unresolved
+ *  candidates. Certified oracles and refined children must inherit it.
  */
 template<class Signal>
-class SignalWitnessCandidateInterface {
+class SignalWitnessCandidateInterface : public STLSignalPrecision {
   public:
     using SignalHandle = std::shared_ptr<const Signal>;
     using Handle = std::shared_ptr<const SignalWitnessCandidateInterface<Signal>>;
 
+    /** @brief Declare the candidate's inherited precision (DP for legacy producers). */
+    explicit SignalWitnessCandidateInterface(STLPrecision precision = dp) : STLSignalPrecision(precision) {}
     virtual ~SignalWitnessCandidateInterface() = default;
     /** @brief Enclose the candidate and certify that it contains a physical signal. */
     virtual SignalHandle certify() const = 0;
@@ -66,9 +70,12 @@ class SignalWitnessCandidateInterface {
  *  partial observations, following the underlying monitor's semantics.
  *  Outer pieces may admit spurious signals and need not be physically
  *  realizable. They must be valid outer observation oracles.
+ *  The producer's precision belongs to the family even when its cover and
+ *  witness enumeration are empty. All visited cover pieces, candidates,
+ *  certified oracles and refined children must have that precision.
  */
 template<class Signal>
-class SignalFamilyInterface {
+class SignalFamilyInterface : public STLSignalPrecision {
     static_assert(Same<typename Signal::Paradigm, ValidatedTag>);
 
   public:
@@ -78,6 +85,8 @@ class SignalFamilyInterface {
     using CoverVisitor = std::function<bool(const Signal&)>;
     using WitnessVisitor = std::function<bool(const WitnessHandle&)>;
 
+    /** @brief Declare the family producer's precision (DP for legacy producers). */
+    explicit SignalFamilyInterface(STLPrecision precision = dp) : STLSignalPrecision(precision) {}
     virtual ~SignalFamilyInterface() = default;
 
     /** @brief Visit covering observation oracles until the visitor returns false.
