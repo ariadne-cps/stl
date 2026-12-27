@@ -78,7 +78,8 @@ struct StandardTraits;
 template<>
 struct StandardTraits<ApproximateTag> {
     using Truth = Bool;
-    static Truth classify(const FloatDPApproximation& x, Bool strict) {
+    template<class F>
+    static Truth classify(const Approximation<F>& x, Bool strict) {
         if (is_nan(x.raw())) {
             throw std::domain_error("Undefined STL predicate value");
         }
@@ -88,7 +89,8 @@ struct StandardTraits<ApproximateTag> {
 template<>
 struct StandardTraits<ValidatedTag> {
     using Truth = ValidatedKleenean;
-    static Truth classify(const FloatDPBounds& x, Bool strict) {
+    template<class F>
+    static Truth classify(const Bounds<F>& x, Bool strict) {
         if (is_nan(x.lower_raw()) || is_nan(x.upper_raw()) || x.lower_raw() > x.upper_raw()) {
             throw std::domain_error("Undefined STL predicate enclosure");
         }
@@ -367,10 +369,10 @@ class StandardPolicy {
     }
 };
 
-template<class P>
+template<class P, class F>
 class SatisfactionPolicy {
   public:
-    using X = typename STLSignalTraits<P>::ScalarType;
+    using X = typename STLNumericTraits<P, F>::ScalarType;
     using Value = typename StandardTraits<P>::Truth;
     static constexpr bool cover_cells = true;
 
@@ -473,10 +475,10 @@ TimeWindow shift(const TimeWindow& t, const Rational& a, const Rational& b) {
 
 // Independent temporal access and coverage policy. Integer-step signals
 // inherit the sampled interface and need no separate monitor implementation.
-template<class P, bool Continuous>
+template<class P, bool Continuous, class F>
 class TimeDomain {
   public:
-    using X = typename STLSignalTraits<P>::ScalarType;
+    using X = typename STLNumericTraits<P, F>::ScalarType;
     using Signal = std::conditional_t<Continuous, ContinuousTimeSignalInterface<P>, SampledSignalInterface<P>>;
 
   private:
@@ -485,7 +487,9 @@ class TimeDomain {
 
   public:
     TimeDomain(const Signal& signal, const Rational& step) : _signal(signal), _step(step) {
-        stl_require_dp(signal.precision());
+        if (!std::holds_alternative<typename F::PrecisionType>(signal.precision())) {
+            throw std::invalid_argument("STL monitor arithmetic does not match signal precision");
+        }
     }
     const RealSpace& space() const { return _signal.space(); }
 
@@ -548,14 +552,14 @@ class TimeDomain {
 
     X observe(const EffectiveScalarMultivariateFunction& f, const TimeWindow& t) const {
         if constexpr (!Continuous) {
-            return _signal.evaluate_range(f, _signal.index(t.lower));
+            return std::get<X>(_signal.observe(f, _signal.index(t.lower)));
         } else if constexpr (Same<P, ApproximateTag>) {
-            return _signal.evaluate_range(f, t.lower);
+            return std::get<X>(_signal.observe(f, t.lower));
         } else {
             if (t.lower == t.upper) {
-                return _signal.evaluate_range(f, t.lower);
+                return std::get<X>(_signal.observe(f, t.lower));
             }
-            return _signal.evaluate_range(f, RationalInterval(t.lower, t.upper));
+            return std::get<X>(_signal.observe(f, RationalInterval(t.lower, t.upper)));
         }
     }
 
@@ -653,13 +657,14 @@ template<class P, bool Continuous, class Policy>
 class MonitorEngine {
   public:
     using Value = typename Policy::Value;
-    using Signal = typename TimeDomain<P, Continuous>::Signal;
     using X = typename Policy::X;
+    using F = typename X::RawType;
+    using Signal = typename TimeDomain<P, Continuous, F>::Signal;
 
   private:
     static constexpr bool cells = Continuous && Same<P, ValidatedTag> && Policy::cover_cells;
     static constexpr bool allow_partial_horizon = Same<P, ValidatedTag> && Policy::cover_cells;
-    TimeDomain<P, Continuous> _time;
+    TimeDomain<P, Continuous, F> _time;
     Policy _policy;
     struct Leaf {
         SizeType node;
@@ -926,17 +931,32 @@ class MonitorEngine {
     }
 };
 
-template<class P, bool Continuous>
-using SatisfactionMonitor = MonitorEngine<P, Continuous, SatisfactionPolicy<P>>;
+template<class P, bool Continuous, class F>
+using SatisfactionMonitor = MonitorEngine<P, Continuous, SatisfactionPolicy<P, F>>;
 template<class P, bool Continuous>
 using StandardMonitor = MonitorEngine<P, Continuous, StandardPolicy<P>>;
 template<class P, bool Continuous>
 using SmoothMonitor = MonitorEngine<P, Continuous, SmoothPolicy<P>>;
 
+// Select the concrete arithmetic once from the input trace. The same
+// traversal, caching, temporal semantics and qualitative short-circuiting
+// are used in both instantiations.
+template<class P, bool Continuous, class Signal, class Evaluate, class... Options>
+auto dispatch_satisfaction(const Signal& signal, Evaluate evaluate, const Options&... options) {
+    if (std::holds_alternative<MultiplePrecision>(signal.precision())) {
+        SatisfactionMonitor<P, Continuous, FloatMP> monitor(signal, STLStandardSemantics(), options...);
+        return evaluate(monitor);
+    }
+    SatisfactionMonitor<P, Continuous, FloatDP> monitor(signal, STLStandardSemantics(), options...);
+    return evaluate(monitor);
+}
+
 } // namespace
 
 Bool satisfies(const STLFormula& f, const SampledSignalInterface<ApproximateTag>& s, const Rational& t) {
-    return SatisfactionMonitor<ApproximateTag, false>(s, STLStandardSemantics()).at(f, {t, t});
+    return dispatch_satisfaction<ApproximateTag, false>(s, [&](auto& monitor) {
+        return monitor.at(f, {t, t});
+    });
 }
 FloatDPApproximation robustness(const STLFormula& f, const SampledSignalInterface<ApproximateTag>& s, const Rational& t) {
     return robustness(f, s, t, STLStandardSemantics());
@@ -949,7 +969,9 @@ FloatDPApproximation robustness(const STLFormula& f, const SampledSignalInterfac
 }
 
 Bool satisfies(const STLFormula& f, const ContinuousTimeSignalInterface<ApproximateTag>& s, const Rational& t, const STLContinuousMonitorOptions& grid) {
-    return SatisfactionMonitor<ApproximateTag, true>(s, STLStandardSemantics(), grid).at(f, {t, t});
+    return dispatch_satisfaction<ApproximateTag, true>(s, [&](auto& monitor) {
+        return monitor.at(f, {t, t});
+    }, grid);
 }
 FloatDPApproximation robustness(const STLFormula& f, const ContinuousTimeSignalInterface<ApproximateTag>& s, const Rational& t, const STLContinuousMonitorOptions& grid) {
     return robustness(f, s, t, STLStandardSemantics(), grid);
@@ -962,7 +984,9 @@ FloatDPApproximation robustness(const STLFormula& f, const ContinuousTimeSignalI
 }
 
 ValidatedKleenean satisfies(const STLFormula& f, const SampledSignalInterface<ValidatedTag>& s, const Rational& t) {
-    return SatisfactionMonitor<ValidatedTag, false>(s, STLStandardSemantics()).at(f, {t, t});
+    return dispatch_satisfaction<ValidatedTag, false>(s, [&](auto& monitor) {
+        return monitor.at(f, {t, t});
+    });
 }
 FloatDPBounds robustness(const STLFormula& f, const SampledSignalInterface<ValidatedTag>& s, const Rational& t) {
     return robustness(f, s, t, STLStandardSemantics());
@@ -979,7 +1003,9 @@ FloatDPBounds smooth_robustness_enclosure(const STLFormula& f, const SampledSign
 }
 
 ValidatedKleenean satisfies(const STLFormula& f, const ContinuousTimeSignalInterface<ValidatedTag>& s, const Rational& t, const STLContinuousMonitorOptions& grid) {
-    return SatisfactionMonitor<ValidatedTag, true>(s, STLStandardSemantics(), grid).at(f, {t, t});
+    return dispatch_satisfaction<ValidatedTag, true>(s, [&](auto& monitor) {
+        return monitor.at(f, {t, t});
+    }, grid);
 }
 FloatDPBounds robustness(const STLFormula& f, const ContinuousTimeSignalInterface<ValidatedTag>& s, const Rational& t, const STLContinuousMonitorOptions& grid) {
     return robustness(f, s, t, STLStandardSemantics(), grid);
@@ -996,7 +1022,9 @@ FloatDPBounds smooth_robustness_enclosure(const STLFormula& f, const ContinuousT
 }
 
 ValidatedKleenean satisfies(const STLFormula& f, const ContinuousTimeSignalInterface<ValidatedTag>& s, const RationalInterval& t, const STLContinuousMonitorOptions& grid) {
-    return SatisfactionMonitor<ValidatedTag, true>(s, STLStandardSemantics(), grid).at(f, {t.lower_bound(), t.upper_bound()});
+    return dispatch_satisfaction<ValidatedTag, true>(s, [&](auto& monitor) {
+        return monitor.at(f, {t.lower_bound(), t.upper_bound()});
+    }, grid);
 }
 FloatDPBounds robustness(const STLFormula& f, const ContinuousTimeSignalInterface<ValidatedTag>& s, const RationalInterval& t, const STLContinuousMonitorOptions& grid) {
     return robustness(f, s, t, STLStandardSemantics(), grid);
@@ -1013,12 +1041,9 @@ FloatDPBounds smooth_robustness_enclosure(const STLFormula& f, const ContinuousT
 }
 
 std::vector<Bool> satisfaction_trace(const STLFormula& f, const SampledSignalInterface<ApproximateTag>& s) {
-    SatisfactionMonitor<ApproximateTag, false> monitor(s, STLStandardSemantics());
-    std::vector<Bool> result;
-    for (const auto& value: monitor.trace(f)) {
-        result.push_back(value);
-    }
-    return result;
+    return dispatch_satisfaction<ApproximateTag, false>(s, [&](auto& monitor) {
+        return monitor.trace(f);
+    });
 }
 std::vector<FloatDPApproximation> robustness_trace(const STLFormula& f, const SampledSignalInterface<ApproximateTag>& s) {
     return robustness_trace(f, s, STLStandardSemantics());
@@ -1041,12 +1066,9 @@ std::vector<FloatDPApproximation> robustness_trace(const STLFormula& f, const Sa
 }
 
 std::vector<ValidatedKleenean> satisfaction_trace(const STLFormula& f, const SampledSignalInterface<ValidatedTag>& s) {
-    SatisfactionMonitor<ValidatedTag, false> monitor(s, STLStandardSemantics());
-    std::vector<ValidatedKleenean> result;
-    for (const auto& value: monitor.trace(f)) {
-        result.push_back(value);
-    }
-    return result;
+    return dispatch_satisfaction<ValidatedTag, false>(s, [&](auto& monitor) {
+        return monitor.trace(f);
+    });
 }
 std::vector<FloatDPBounds> robustness_trace(const STLFormula& f, const SampledSignalInterface<ValidatedTag>& s) {
     return robustness_trace(f, s, STLStandardSemantics());

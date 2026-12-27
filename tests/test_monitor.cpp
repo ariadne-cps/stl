@@ -424,6 +424,61 @@ class Fixture : public Ariadne::Testing::ContextFixture {
         ARIADNE_TESTING_PROVE(unknown(satisfies(p, ValidatedSTLSampledSignal(sp), 0)));
     }
 
+    void test_mp_qualitative() {
+        const RealVariable x("x");
+        const RealSpace space({x});
+        Rational delta(1);
+        for (SizeType i = 0; i < 80u; ++i) {
+            delta = delta / Rational(2);
+        }
+        const Rational above = Rational(1) + delta;
+        const Rational below = Rational(1) - delta;
+        const auto strict = predicate(RealExpression(x) > 1);
+        const auto nonstrict = predicate(RealExpression(x) >= 1);
+        const auto goal = predicate(RealExpression(x) <= 1);
+        for (const auto pr: {MultiplePrecision(128u), MultiplePrecision(256u)}) {
+            ApproximateSTLSampledSignal a(space, pr);
+            ValidatedSTLSampledSignal v(space, pr);
+            a.append_native(Rational(0), STLMPState<ApproximateTag>{FloatMPApproximation(above, pr)});
+            a.append_native(Rational(1), STLMPState<ApproximateTag>{FloatMPApproximation(Rational(1), pr)});
+            a.append_native(Rational(2), STLMPState<ApproximateTag>{FloatMPApproximation(below, pr)});
+            v.append_native(Rational(0), STLMPState<ValidatedTag>{FloatMPBounds(above, above, pr)});
+            v.append_native(Rational(1), STLMPState<ValidatedTag>{FloatMPBounds(1, pr)});
+            v.append_native(Rational(2), STLMPState<ValidatedTag>{FloatMPBounds(below, below, pr)});
+            ARIADNE_TESTING_PROVE(satisfies(strict, a, 0));
+            ARIADNE_TESTING_PROVE(!satisfies(strict, a, 1));
+            ARIADNE_TESTING_PROVE(satisfies(nonstrict, a, 1));
+            ARIADNE_TESTING_PROVE(definitely(satisfies(strict, v, 0)));
+            ARIADNE_TESTING_PROVE(!possibly(satisfies(strict, v, 1)));
+            ARIADNE_TESTING_PROVE(definitely(satisfies(nonstrict, v, 1)));
+            ARIADNE_TESTING_PROVE(!possibly(satisfies(nonstrict, v, 2)));
+            ARIADNE_TESTING_PROVE(satisfies(F(strict, {0, 2}), a, 0));
+            ARIADNE_TESTING_PROVE(!satisfies(G(strict, {0, 2}), a, 0));
+            const auto until = U(nonstrict, goal, {1, 2});
+            ARIADNE_TESTING_PROVE(satisfies(until, a, 0));
+            ARIADNE_TESTING_PROVE(definitely(satisfies(until, v, 0)));
+            ARIADNE_TESTING_PROVE(!possibly(satisfies(R(!nonstrict, !goal, {1, 2}), v, 0)));
+            ARIADNE_TESTING_PROVE(definitely(satisfies(F(strict, {0, 3}), v, 0)));
+            ARIADNE_TESTING_PROVE(!possibly(satisfies(G(nonstrict, {0, 3}), v, 0)));
+            ARIADNE_TESTING_PROVE(unknown(satisfies(F(strict, {3, 4}), v, 0)));
+            const auto at = satisfaction_trace(strict, a);
+            const auto vt = satisfaction_trace(strict, v);
+            ARIADNE_TESTING_PROVE(at.size() == 3u);
+            ARIADNE_TESTING_PROVE(vt.size() == 3u);
+            ARIADNE_TESTING_PROVE(at[0] && !at[1] && !at[2]);
+            ARIADNE_TESTING_PROVE(definitely(vt[0]) && !possibly(vt[1]) && !possibly(vt[2]));
+        }
+        // The same exact rational state cannot certify a strict positive
+        // margin in DP, whereas MP128/256 above do certify it.
+        ValidatedSTLSampledSignal d(space);
+        d.append(Rational(0), {FloatDPBounds(above, above, dp)});
+        ARIADNE_TESTING_PROVE(unknown(satisfies(strict, d, 0)));
+        const MultiplePrecision p53(53u);
+        ValidatedSTLSampledSignal m(space, p53);
+        m.append_native(Rational(0), STLMPState<ValidatedTag>{FloatMPBounds(2, p53)});
+        ARIADNE_TESTING_PROVE(definitely(satisfies(strict, m, 0)));
+    }
+
     void test_observation_errors() {
         const RealVariable x("x");
         const RealSpace space({x});
@@ -467,6 +522,7 @@ int main(int argc, char** argv) {
     ARIADNE_TESTING_ADD_TEST(Fixture, test_irregular_and_incomplete);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_validated);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_partial_validated_horizon);
+    ARIADNE_TESTING_ADD_TEST(Fixture, test_mp_qualitative);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_observation_errors);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_nonfinite_gradients);
     return ARIADNE_TESTING_RUN_TESTS_WITH_ARGS(argc, argv);

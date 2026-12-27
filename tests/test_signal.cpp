@@ -197,13 +197,17 @@ class Fixture : public Ariadne::Testing::ContextFixture {
         ARIADNE_TESTING_PROVE(bounds.lower_raw() == FloatMP(state, p128));
         ARIADNE_TESTING_PROVE(bounds.upper_raw() == FloatMP(state, p128));
         ARIADNE_TESTING_EXPECT_THROWS(std::out_of_range, (void)signal.observe(f, 1u));
-        // Until S3, a DP-only monitor must fail closed on MP, not round.
-        ARIADNE_TESTING_EXPECT_THROWS(std::invalid_argument, (void)satisfies(formula, signal, Rational(0)));
+        // Qualitative monitoring inherits the oracle precision without
+        // requiring a DP state. Quantitative legacy APIs still reject MP.
+        ARIADNE_TESTING_PROVE(definitely(satisfies(formula, signal, Rational(0))));
+        ARIADNE_TESTING_EXPECT_THROWS(std::invalid_argument, (void)robustness(formula, signal, Rational(0)));
 
         const NativeObservationOracle wrong_bits(sp, p256, evidence);
         const NativeObservationOracle wrong_type(sp, p128, FloatDPBounds(1, dp));
         ARIADNE_TESTING_EXPECT_THROWS(std::invalid_argument, (void)wrong_bits.observe(f, 0u));
         ARIADNE_TESTING_EXPECT_THROWS(std::invalid_argument, (void)wrong_type.observe(f, 0u));
+        ARIADNE_TESTING_EXPECT_THROWS(std::invalid_argument, (void)satisfies(formula, wrong_bits, Rational(0)));
+        ARIADNE_TESTING_EXPECT_THROWS(std::invalid_argument, (void)satisfies(formula, wrong_type, Rational(0)));
         const RationalInterval instant(Rational(0), Rational(0));
         ARIADNE_TESTING_EXPECT_THROWS(std::invalid_argument, (void)wrong_bits.observe(f, instant));
         ARIADNE_TESTING_EXPECT_THROWS(std::invalid_argument, (void)wrong_type.observe(f, instant));
@@ -314,6 +318,10 @@ class Fixture : public Ariadne::Testing::ContextFixture {
             ARIADNE_TESTING_PROVE(hull.precision() == pr);
             ARIADNE_TESTING_PROVE(hull.lower_raw() == FloatMP(Rational(2) * delta, pr));
             ARIADNE_TESTING_PROVE(hull.upper_raw() == FloatMP(Rational(4) * delta, pr));
+            const auto positive = predicate(RealExpression(x) > 1);
+            ARIADNE_TESTING_PROVE(satisfies(G(positive, {0, 2}), ap, Rational(2)));
+            ARIADNE_TESTING_PROVE(definitely(satisfies(G(positive, {0, 2}), va, Rational(2))));
+            ARIADNE_TESTING_PROVE(unknown(satisfies(G(positive, {0, 3}), va, Rational(2))));
             ARIADNE_TESTING_EXPECT_THROWS(std::out_of_range, (void)validated.state_at(Integer(1)));
             ARIADNE_TESTING_EXPECT_THROWS(std::out_of_range, (void)ap.sample_value(3u));
             ARIADNE_TESTING_EXPECT_THROWS(std::invalid_argument, (void)validated.evaluate(Integer(2)));
@@ -404,6 +412,12 @@ class Fixture : public Ariadne::Testing::ContextFixture {
             ARIADNE_TESTING_PROVE(hull.precision() == pr);
             ARIADNE_TESTING_PROVE(hull.lower_raw() == FloatMP(delta, pr));
             ARIADNE_TESTING_PROVE(hull.upper_raw() == FloatMP(Rational(3) * delta, pr));
+            const auto positive = predicate(RealExpression(x) > 1);
+            const STLContinuousMonitorOptions grid(Rational(1, 2));
+            ARIADNE_TESTING_PROVE(satisfies(G(positive, {0, 2}), ap, Rational(0), grid));
+            ARIADNE_TESTING_PROVE(definitely(satisfies(G(positive, {0, 2}), va, Rational(0), grid)));
+            ARIADNE_TESTING_PROVE(definitely(satisfies(G(positive, {0, 1}), va, RationalInterval(Rational(0), Rational(1)), grid)));
+            ARIADNE_TESTING_PROVE(unknown(satisfies(G(positive, {0, 3}), va, Rational(0), grid)));
             ARIADNE_TESTING_EXPECT_THROWS(std::invalid_argument, (void)va.evaluate(t));
             ARIADNE_TESTING_EXPECT_THROWS(std::invalid_argument, (void)va.range(domain));
             ARIADNE_TESTING_EXPECT_THROWS(std::invalid_argument, (void)ap.state_at(Rational(3)));
@@ -436,6 +450,10 @@ class Fixture : public Ariadne::Testing::ContextFixture {
         ARIADNE_TESTING_PROVE(interior.upper_raw() == FloatMP(Rational(1, 4), p53));
         const auto endpoint = std::get<FloatMPBounds>(oracle.observe(identity, Rational(0)));
         ARIADNE_TESTING_PROVE(endpoint.upper_raw() == FloatMP(0, p53));
+        const auto positive = predicate(RealExpression(x) > 0);
+        const STLContinuousMonitorOptions fine(Rational(1, 2));
+        ARIADNE_TESTING_PROVE(definitely(satisfies(F(positive, {0, 1}), oracle, Rational(0), fine)));
+        ARIADNE_TESTING_PROVE(!possibly(satisfies(G(!positive, {0, 1}), oracle, Rational(0), fine)));
         ARIADNE_TESTING_EXPECT_THROWS(std::invalid_argument, (void)oracle.state_range(unit));
     }
 
