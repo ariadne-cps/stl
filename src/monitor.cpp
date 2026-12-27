@@ -947,11 +947,6 @@ class MonitorEngine {
     }
 };
 
-// The remaining DP gradient compatibility entry points use the same
-// parametric smooth policy. S4b exposes the precision-bearing gradient result.
-template<class P, bool Continuous>
-using SmoothMonitor = MonitorEngine<P, Continuous, SmoothPolicy<P, FloatDP>>;
-
 // Select the arithmetic once from the input trace, independently of semantics.
 template<class P, bool Continuous, template<class, class> class Policy,
          class Signal, class Semantics, class Evaluate, class... Options>
@@ -993,6 +988,18 @@ STLRobustnessTrace<P> quantitative_trace(const STLFormula& f, const SampledSigna
         using Values = typename STLRobustnessTrace<P>::Values;
         return STLRobustnessTrace<P>(signal.precision(), Values(std::in_place_type<std::vector<X>>, std::move(result)));
     });
+}
+
+template<class P, bool Continuous, class Signal, class... Options>
+STLRobustnessGradient<P> quantitative_gradient(const STLFormula& f, const Signal& signal,
+                                              const TimeWindow& t, const STLSmoothSemantics& semantics,
+                                              const Options&... options) {
+    return dispatch_monitor<P, Continuous, SmoothPolicy>(signal, semantics, [&](auto& monitor) -> STLRobustnessGradient<P> {
+        auto result = monitor.gradient(f, t);
+        using Result = decltype(result);
+        using Values = typename STLRobustnessGradient<P>::Values;
+        return STLRobustnessGradient<P>(signal.precision(), Values(std::in_place_type<Result>, std::move(result)));
+    }, options...);
 }
 
 } // namespace
@@ -1195,31 +1202,61 @@ STLRobustnessTrace<ValidatedTag> smooth_robustness_bounds_trace(const STLFormula
 std::vector<std::pair<Rational, Vector<FloatDPApproximation>>> robustness_gradient(
     const STLFormula& f, const SampledSignalInterface<ApproximateTag>& s, const Rational& t,
     const STLSmoothSemantics& semantics) {
-    return SmoothMonitor<ApproximateTag, false>(s, semantics).gradient(f, {t, t});
+    stl_require_dp(s.precision());
+    return std::get<std::vector<std::pair<Rational, Vector<FloatDPApproximation>>>>(smooth_robustness_gradient(f, s, t, semantics).values());
+}
+STLRobustnessGradient<ApproximateTag> smooth_robustness_gradient(
+    const STLFormula& f, const SampledSignalInterface<ApproximateTag>& s, const Rational& t,
+    const STLSmoothSemantics& semantics) {
+    return quantitative_gradient<ApproximateTag, false>(f, s, {t, t}, semantics);
 }
 
 std::vector<std::pair<Rational, Vector<FloatDPBounds>>> robustness_gradient(
     const STLFormula& f, const SampledSignalInterface<ValidatedTag>& s, const Rational& t,
     const STLSmoothSemantics& semantics) {
-    return SmoothMonitor<ValidatedTag, false>(s, semantics).gradient(f, {t, t});
+    stl_require_dp(s.precision());
+    return std::get<std::vector<std::pair<Rational, Vector<FloatDPBounds>>>>(smooth_robustness_gradient(f, s, t, semantics).values());
+}
+STLRobustnessGradient<ValidatedTag> smooth_robustness_gradient(
+    const STLFormula& f, const SampledSignalInterface<ValidatedTag>& s, const Rational& t,
+    const STLSmoothSemantics& semantics) {
+    return quantitative_gradient<ValidatedTag, false>(f, s, {t, t}, semantics);
 }
 
 std::vector<std::pair<Rational, Vector<FloatDPApproximation>>> robustness_gradient(
     const STLFormula& f, const ContinuousTimeSignalInterface<ApproximateTag>& s, const Rational& t,
     const STLSmoothSemantics& semantics, const STLContinuousMonitorOptions& grid) {
-    return SmoothMonitor<ApproximateTag, true>(s, semantics, grid).gradient(f, {t, t});
+    stl_require_dp(s.precision());
+    return std::get<std::vector<std::pair<Rational, Vector<FloatDPApproximation>>>>(smooth_robustness_gradient(f, s, t, semantics, grid).values());
+}
+STLRobustnessGradient<ApproximateTag> smooth_robustness_gradient(
+    const STLFormula& f, const ContinuousTimeSignalInterface<ApproximateTag>& s, const Rational& t,
+    const STLSmoothSemantics& semantics, const STLContinuousMonitorOptions& grid) {
+    return quantitative_gradient<ApproximateTag, true>(f, s, {t, t}, semantics, grid);
 }
 
 std::vector<std::pair<Rational, Vector<FloatDPBounds>>> robustness_gradient(
     const STLFormula& f, const ContinuousTimeSignalInterface<ValidatedTag>& s, const Rational& t,
     const STLSmoothSemantics& semantics, const STLContinuousMonitorOptions& grid) {
-    return SmoothMonitor<ValidatedTag, true>(s, semantics, grid).gradient(f, {t, t});
+    stl_require_dp(s.precision());
+    return std::get<std::vector<std::pair<Rational, Vector<FloatDPBounds>>>>(smooth_robustness_gradient(f, s, t, semantics, grid).values());
+}
+STLRobustnessGradient<ValidatedTag> smooth_robustness_gradient(
+    const STLFormula& f, const ContinuousTimeSignalInterface<ValidatedTag>& s, const Rational& t,
+    const STLSmoothSemantics& semantics, const STLContinuousMonitorOptions& grid) {
+    return quantitative_gradient<ValidatedTag, true>(f, s, {t, t}, semantics, grid);
 }
 
 std::vector<std::pair<Rational, Vector<FloatDPBounds>>> robustness_gradient(
     const STLFormula& f, const ContinuousTimeSignalInterface<ValidatedTag>& s, const RationalInterval& t,
     const STLSmoothSemantics& semantics, const STLContinuousMonitorOptions& grid) {
-    return SmoothMonitor<ValidatedTag, true>(s, semantics, grid).gradient(f, {t.lower_bound(), t.upper_bound()});
+    stl_require_dp(s.precision());
+    return std::get<std::vector<std::pair<Rational, Vector<FloatDPBounds>>>>(smooth_robustness_gradient(f, s, t, semantics, grid).values());
+}
+STLRobustnessGradient<ValidatedTag> smooth_robustness_gradient(
+    const STLFormula& f, const ContinuousTimeSignalInterface<ValidatedTag>& s, const RationalInterval& t,
+    const STLSmoothSemantics& semantics, const STLContinuousMonitorOptions& grid) {
+    return quantitative_gradient<ValidatedTag, true>(f, s, {t.lower_bound(), t.upper_bound()}, semantics, grid);
 }
 
 namespace {

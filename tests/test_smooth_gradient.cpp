@@ -273,6 +273,144 @@ class Fixture : public Ariadne::Testing::ContextFixture {
         ARIADNE_TESTING_EXPECT_THROWS_MESSAGE(std::domain_error, (void)robustness_gradient(truth() || falsity(), approximate, 0, semantics), "finite robustness");
         ARIADNE_TESTING_EXPECT_THROWS_MESSAGE(std::domain_error, (void)robustness_gradient(p || truth(), validated, 0, semantics), "finite robustness");
     }
+    void test_mp_gradients() {
+        const RealVariable x("x");
+        const RealSpace space({x});
+        const Rational delta = pow(Rational(2), Int(-80));
+        const Rational above = Rational(1) + delta;
+        const Rational below = Rational(1) - delta;
+        const auto atom = predicate(RealExpression(x) >= 1);
+        const auto quadratic = predicate(sqr(RealExpression(x)) >= 0);
+        const STLSmoothSemantics semantics(pow(Rational(2), Int(80)));
+        using AG = STLRobustnessGradient<ApproximateTag>;
+        using VG = STLRobustnessGradient<ValidatedTag>;
+        for (const auto pr: {MultiplePrecision(128u), MultiplePrecision(256u)}) {
+            ApproximateSTLSampledSignal a(space, pr);
+            ValidatedSTLSampledSignal v(space, pr);
+            a.append_native(2, STLMPState<ApproximateTag>{FloatMPApproximation(above, pr)});
+            a.append_native(4, STLMPState<ApproximateTag>{FloatMPApproximation(below, pr)});
+            v.append_native(2, STLMPState<ValidatedTag>{FloatMPBounds(above, above, pr)});
+            v.append_native(4, STLMPState<ValidatedTag>{FloatMPBounds(below, below, pr)});
+            const auto q = smooth_robustness_gradient(quadratic || quadratic, a, 2, STLSmoothSemantics(1));
+            const auto qv = smooth_robustness_gradient(!quadratic, v, 2, STLSmoothSemantics(1));
+            const auto& qa = std::get<AG::Entries<FloatMP>>(q.values());
+            const auto& qb = std::get<VG::Entries<FloatMP>>(qv.values());
+            const FloatMP derivative(Rational(2) * above, pr);
+            ARIADNE_TESTING_PROVE(qa.size() == 1u && qb.size() == 1u);
+            ARIADNE_TESTING_PROVE(qa.at(0).first == Rational(0));
+            ARIADNE_TESTING_PROVE(qa.at(0).second.get(0).raw() == derivative);
+            ARIADNE_TESTING_PROVE(qb.at(0).second.get(0).lower_raw() == -derivative);
+            ARIADNE_TESTING_PROVE(qb.at(0).second.get(0).upper_raw() == -derivative);
+            for (const auto& formula: {F(atom, {0, 2}), G(atom, {0, 2})}) {
+                const bool maximum = formula.kind() == STLFormulaKind::Eventually;
+                const auto approximate = smooth_robustness_gradient(formula, a, 2, semantics);
+                const auto validated = smooth_robustness_gradient(formula, v, 2, semantics);
+                ARIADNE_TESTING_PROVE(std::get<MultiplePrecision>(approximate.precision()) == pr);
+                ARIADNE_TESTING_PROVE(std::get<MultiplePrecision>(validated.precision()) == pr);
+                const auto& av = std::get<AG::Entries<FloatMP>>(approximate.values());
+                const auto& vv = std::get<VG::Entries<FloatMP>>(validated.values());
+                ARIADNE_TESTING_PROVE(av.size() == 2u && vv.size() == 2u);
+                for (SizeType i = 0; i < 2u; ++i) {
+                    const bool positive = maximum ? i == 0u : i == 1u;
+                    const auto reference = sigmoid(FloatMPBounds(positive ? 2 : -2, pr));
+                    const FloatMP tolerance(pow(Rational(2), Int(-110)), pr);
+                    const auto widened = reference + FloatMPBounds(-tolerance, tolerance);
+                    const auto ap = av.at(i).second.get(0);
+                    const auto va = vv.at(i).second.get(0);
+                    ARIADNE_TESTING_PROVE(av.at(i).first == Rational(2 * i));
+                    ARIADNE_TESTING_PROVE(vv.at(i).first == av.at(i).first);
+                    ARIADNE_TESTING_PROVE(ap.precision() == pr && va.precision() == pr);
+                    ARIADNE_TESTING_PROVE(ap.raw() >= widened.lower_raw() && ap.raw() <= widened.upper_raw());
+                    ARIADNE_TESTING_PROVE(va.lower_raw() <= reference.upper_raw() && va.upper_raw() >= reference.lower_raw());
+                    ARIADNE_TESTING_PROVE(va.lower_raw() >= widened.lower_raw() && va.upper_raw() <= widened.upper_raw());
+                }
+            }
+            ValidatedSTLSampledSignal uncertain(space, pr);
+            uncertain.append_native(0, STLMPState<ValidatedTag>{FloatMPBounds(-10, 10, pr)});
+            auto shared = atom;
+            for (int i = 0; i < 20; ++i) {
+                shared = shared || shared;
+            }
+            const auto exact = smooth_robustness_gradient(shared, uncertain, 0, STLSmoothSemantics(1));
+            const auto& entries = std::get<VG::Entries<FloatMP>>(exact.values());
+            const auto one = entries.at(0).second.get(0);
+            ARIADNE_TESTING_PROVE(one.lower_raw() == FloatMP(1, pr) && one.upper_raw() == FloatMP(1, pr));
+            ARIADNE_TESTING_EXPECT_THROWS(std::invalid_argument, (void)robustness_gradient(atom, a, 2, semantics));
+            ARIADNE_TESTING_EXPECT_THROWS(std::domain_error, (void)smooth_robustness_gradient(truth(), v, 2, semantics));
+            ARIADNE_TESTING_EXPECT_THROWS(std::invalid_argument, (void)smooth_robustness_gradient(F(atom, {0, 3}), v, 2, semantics));
+        }
+    }
+
+    void test_mp_gradient_time_domains() {
+        const RealVariable x("x");
+        const RealSpace space({x});
+        const auto atom = predicate(RealExpression(x) >= 0);
+        const auto formula = F(atom, {0, 1});
+        const STLSmoothSemantics semantics(1);
+        const MultiplePrecision pr(128u);
+        using V = FunctionalContinuousTimeSignal<ValidatedTag>;
+        using A = FunctionalContinuousTimeSignal<ApproximateTag>;
+        using VG = STLRobustnessGradient<ValidatedTag>;
+        using AG = STLRobustnessGradient<ApproximateTag>;
+        const RationalInterval domain(Rational(0), Rational(2));
+        const auto point = [pr](const Rational&) {
+            return A::SampleValueType(std::in_place_type<STLMPState<ApproximateTag>>, STLMPState<ApproximateTag>{FloatMPApproximation(1, pr)});
+        };
+        const auto box = [pr](const Rational&) {
+            return V::SampleValueType(std::in_place_type<STLMPState<ValidatedTag>>, STLMPState<ValidatedTag>{FloatMPBounds(1, pr)});
+        };
+        const auto range = [pr](const RationalInterval&) {
+            return V::SampleValueType(std::in_place_type<STLMPState<ValidatedTag>>, STLMPState<ValidatedTag>{FloatMPBounds(1, pr)});
+        };
+        const A a(space, domain, pr, point);
+        const V v(space, domain, pr, box, range);
+        const STLContinuousMonitorOptions grid(Rational(1, 2));
+        const auto ag = smooth_robustness_gradient(formula, a, Rational(0), semantics, grid);
+        const auto vg = smooth_robustness_gradient(formula, v, RationalInterval(Rational(0), Rational(1)), semantics, grid);
+        const auto pg = smooth_robustness_gradient(formula, v, Rational(0), semantics, grid);
+        const auto& av = std::get<AG::Entries<FloatMP>>(ag.values());
+        const auto& vv = std::get<VG::Entries<FloatMP>>(vg.values());
+        const auto& pv = std::get<VG::Entries<FloatMP>>(pg.values());
+        ARIADNE_TESTING_PROVE(av.size() == 3u && vv.size() == 3u && pv.size() == 3u);
+        const auto third = FloatMPBounds(Rational(1, 3), pr);
+        const FloatMP tolerance(pow(Rational(2), Int(-110)), pr);
+        const auto widened = third + FloatMPBounds(-tolerance, tolerance);
+        for (SizeType i = 0; i < 3u; ++i) {
+            const auto ap = av.at(i).second.get(0);
+            const auto va = vv.at(i).second.get(0);
+            const auto pa = pv.at(i).second.get(0);
+            ARIADNE_TESTING_PROVE(av.at(i).first == Rational(Integer(i), Integer(2)));
+            ARIADNE_TESTING_PROVE(vv.at(i).first == av.at(i).first && pv.at(i).first == av.at(i).first);
+            ARIADNE_TESTING_PROVE(ap.precision() == pr && va.precision() == pr && pa.precision() == pr);
+            ARIADNE_TESTING_PROVE(ap.raw() >= widened.lower_raw() && ap.raw() <= widened.upper_raw());
+            ARIADNE_TESTING_PROVE(va.lower_raw() <= third.upper_raw() && va.upper_raw() >= third.lower_raw());
+            ARIADNE_TESTING_PROVE(va.lower_raw() >= widened.lower_raw() && va.upper_raw() <= widened.upper_raw());
+            ARIADNE_TESTING_PROVE(pa.lower_raw() == va.lower_raw() && pa.upper_raw() == va.upper_raw());
+        }
+        // MP53 remains distinguishable from DP53; the discrete signal uses
+        // exactly the same sampled monitoring engine.
+        const MultiplePrecision p53(53u);
+        using D = FunctionalDiscreteTimeSignal<ValidatedTag>;
+        const D discrete(space, Integer(3), 2u, p53, [p53](const Integer&) {
+            return D::SampleValueType(std::in_place_type<STLMPState<ValidatedTag>>, STLMPState<ValidatedTag>{FloatMPBounds(1, p53)});
+        });
+        const auto dg = smooth_robustness_gradient(formula, discrete, Rational(3), semantics);
+        const auto& dv = std::get<VG::Entries<FloatMP>>(dg.values());
+        ARIADNE_TESTING_PROVE(std::get<MultiplePrecision>(dg.precision()) == p53);
+        ARIADNE_TESTING_PROVE(dv.size() == 2u);
+        for (SizeType i = 0; i < 2u; ++i) {
+            const auto weight = dv.at(i).second.get(0);
+            ARIADNE_TESTING_PROVE(dv.at(i).first == Rational(i));
+            ARIADNE_TESTING_PROVE(weight.lower_raw() <= FloatMP(Rational(1, 2), p53) && weight.upper_raw() >= FloatMP(Rational(1, 2), p53));
+        }
+        const VG empty(pr, VG::Values(std::in_place_type<VG::Entries<FloatMP>>));
+        ARIADNE_TESTING_PROVE(std::get<MultiplePrecision>(empty.precision()) == pr);
+        ARIADNE_TESTING_PROVE(std::get<VG::Entries<FloatMP>>(empty.values()).empty());
+        const VG::Entries<FloatMP> wrong_bits{{Rational(0), Vector<FloatMPBounds>{FloatMPBounds(1, p53)}}};
+        ARIADNE_TESTING_EXPECT_THROWS(std::invalid_argument, (void)VG(pr, VG::Values(wrong_bits)));
+        ARIADNE_TESTING_EXPECT_THROWS(std::invalid_argument, (void)VG(pr, VG::Values(VG::Entries<FloatDP>{})));
+    }
+
     void test_overflow_after_aggregation() {
         const RealVariable x("x");
         const RealSpace space({x});
@@ -297,6 +435,8 @@ int main(int argc, char** argv) {
     ARIADNE_TESTING_ADD_TEST(Fixture, test_extreme_scaled_difference);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_shared_uncertain_adjoint);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_structural_constants_and_cancellation);
+    ARIADNE_TESTING_ADD_TEST(Fixture, test_mp_gradients);
+    ARIADNE_TESTING_ADD_TEST(Fixture, test_mp_gradient_time_domains);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_overflow_after_aggregation);
     return ARIADNE_TESTING_RUN_TESTS_WITH_ARGS(argc, argv);
 }

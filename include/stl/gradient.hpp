@@ -40,7 +40,73 @@ namespace Ariadne {
 // Validated derivatives enclose the same objective as approximate derivatives,
 // not derivatives of the nonsmooth standard robustness or of smoothing bounds.
 
-/** @brief Evaluate derivatives of conventional smooth robustness. */
+/** @brief Precision-bearing state sensitivities at exact relative times.
+ *  @details The homogeneous native vector representation and actual MP bit
+ *  count are retained, even for an empty result. No precision conversion.
+ */
+template<class P>
+class STLRobustnessGradient {
+  public:
+    template<class F>
+    using Entries = std::vector<std::pair<Rational, Vector<typename STLNumericTraits<P, F>::ScalarType>>>;
+    using Values = std::variant<Entries<FloatDP>, Entries<FloatMP>>;
+
+  private:
+    STLPrecision _precision;
+    Values _values;
+
+  public:
+    STLRobustnessGradient(STLPrecision precision, Values values)
+        : _precision(precision), _values(std::move(values)) {
+        std::visit([&](const auto& data) {
+            using V = typename std::decay_t<decltype(data)>::value_type::second_type;
+            using X = std::decay_t<decltype(std::declval<const V&>().get(SizeType(0)))>;
+            using PR = typename X::PrecisionType;
+            const auto* pr = std::get_if<PR>(&_precision);
+            if (!pr) {
+                throw std::invalid_argument("STL robustness gradient precision mismatch");
+            }
+            for (const auto& entry: data) {
+                const auto& vector = entry.second;
+                stl_require_precision(vector.zero_element(), *pr);
+                for (SizeType i = 0; i < vector.size(); ++i) {
+                    stl_require_precision(vector.get(i), *pr);
+                }
+            }
+        }, _values);
+    }
+    const STLPrecision& precision() const & { return _precision; }
+    STLPrecision precision() && { return _precision; }
+    const Values& values() const & { return _values; }
+    Values values() && { return std::move(_values); }
+};
+
+/** @brief Conventional smooth robustness sensitivities at the trace's precision. */
+STLRobustnessGradient<ApproximateTag> smooth_robustness_gradient(
+    const STLFormula&, const SampledSignalInterface<ApproximateTag>&, const Rational&,
+    const STLSmoothSemantics&);
+
+/** @brief Conventional smooth robustness sensitivities at the trace's precision. */
+STLRobustnessGradient<ValidatedTag> smooth_robustness_gradient(
+    const STLFormula&, const SampledSignalInterface<ValidatedTag>&, const Rational&,
+    const STLSmoothSemantics&);
+
+/** @brief Conventional smooth robustness sensitivities at the trace's precision. */
+STLRobustnessGradient<ApproximateTag> smooth_robustness_gradient(
+    const STLFormula&, const ContinuousTimeSignalInterface<ApproximateTag>&, const Rational&,
+    const STLSmoothSemantics&, const STLContinuousMonitorOptions& = STLContinuousMonitorOptions());
+
+/** @brief Conventional smooth robustness sensitivities at the trace's precision. */
+STLRobustnessGradient<ValidatedTag> smooth_robustness_gradient(
+    const STLFormula&, const ContinuousTimeSignalInterface<ValidatedTag>&, const Rational&,
+    const STLSmoothSemantics&, const STLContinuousMonitorOptions& = STLContinuousMonitorOptions());
+
+/** @brief Conventional smooth robustness sensitivities at the trace's precision. */
+STLRobustnessGradient<ValidatedTag> smooth_robustness_gradient(
+    const STLFormula&, const ContinuousTimeSignalInterface<ValidatedTag>&, const RationalInterval&,
+    const STLSmoothSemantics&, const STLContinuousMonitorOptions& = STLContinuousMonitorOptions());
+
+/** @brief Legacy DP-only derivatives of conventional smooth robustness. */
 std::vector<std::pair<Rational, Vector<FloatDPApproximation>>> robustness_gradient(
     const STLFormula&, const SampledSignalInterface<ApproximateTag>&, const Rational&,
     const STLSmoothSemantics&);
