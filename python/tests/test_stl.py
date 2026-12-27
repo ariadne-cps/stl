@@ -1,3 +1,5 @@
+import builtins
+
 from pyariadne_stl import *
 
 
@@ -116,7 +118,7 @@ def test_unrestricted_monitor_defaults():
     assert find_signal_witness(formula, candidates, 0, STLSignalFamilyMonitorOptions(0, 256, 8)) is None
 
     root = witness
-    for _ in range(9):
+    for _ in builtins.range(9):
         root = SampledSignalWitnessCandidate(lambda: None, lambda child=root: [child])
     refined = SampledSignalFamily(witnesses=lambda: [root])
     assert find_signal_witness(formula, refined, 0) is witness

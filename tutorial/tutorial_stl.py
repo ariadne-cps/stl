@@ -1,4 +1,6 @@
 """Monitor a sampled reach-avoid trace and a continuous-time safety property."""
+import builtins
+
 from pyariadne_stl import *
 
 x, y = RealVariable("x"), RealVariable("y")
@@ -61,7 +63,7 @@ assert find_signal_witness(property_formula, family, 0, continuous=options) is p
 # The strict margin 2**-80 is below the resolution of DP around one.
 pr = MultiplePrecision(128)
 delta = Rational(1)
-for _ in range(80):
+for _ in builtins.range(80):
     delta = delta / Rational(2)
 above = Rational(1) + delta
 below = Rational(1) - delta
