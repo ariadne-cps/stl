@@ -96,6 +96,18 @@ X stl_observation_range(const EffectiveScalarMultivariateFunction& f, const Vect
 /** @brief Construct a compact set from an exact box without imposing boxes on other signals. */
 ValidatedEuclideanCompactSet stl_compact_set(const FloatDPExactBox&);
 
+template<class P>
+class SampledSignalInterface;
+
+namespace Detail {
+
+/** @brief Native hull of validated sample observations in a closed time window. */
+STLObservation<ValidatedTag> stl_observe_sample_window(const SampledSignalInterface<ValidatedTag>&,
+                                                       const EffectiveScalarMultivariateFunction&,
+                                                       const RationalInterval&);
+
+} // namespace Detail
+
 /** @brief Read-only finite sampled signal with exact, strictly increasing timestamps.
  *
  * A finite signal describes only its sample times, not the intervening times.
@@ -130,8 +142,11 @@ class SampledSignalInterface : public STLSignalPrecision {
     /** @brief Enclose the observation at all sample times in a closed window,
      *  without claiming anything about intervening states.
      */
-    ObservationType observe(const EffectiveScalarMultivariateFunction&, const RationalInterval&) const
-        requires Same<P, ValidatedTag>;
+    ObservationType observe(const EffectiveScalarMultivariateFunction& f, const RationalInterval& window) const
+        requires Same<P, ValidatedTag>
+    {
+        return Detail::stl_observe_sample_window(*this, f, window);
+    }
     /** @brief Optional native state access; an observation-only producer may reject it. */
     SampleValueType sample_value(SizeType) const;
     /** @brief Ordered observed state variables. */

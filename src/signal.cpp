@@ -264,18 +264,16 @@ typename STLSignalTraits<P>::ValueType
     return stl_compact_set(hull);
 }
 
-template<class P>
-typename SampledSignalInterface<P>::ObservationType
-    SampledSignalInterface<P>::observe(const EffectiveScalarMultivariateFunction& f, const RationalInterval& time) const
-    requires Same<P, ValidatedTag>
-{
-    const auto [first, last] = sample_window(*this, time);
-    return std::visit([&](const auto& pr) -> ObservationType {
+STLObservation<ValidatedTag>
+    Detail::stl_observe_sample_window(const SampledSignalInterface<ValidatedTag>& signal,
+                                      const EffectiveScalarMultivariateFunction& f, const RationalInterval& time) {
+    const auto [first, last] = sample_window(signal, time);
+    return std::visit([&](const auto& pr) -> STLObservation<ValidatedTag> {
         using PR = std::decay_t<decltype(pr)>;
         using F = std::conditional_t<Same<PR, DoublePrecision>, FloatDP, FloatMP>;
         using B = Bounds<F>;
         const auto checked = [&](SizeType i) {
-            const B result = std::get<B>(observe(f, i));
+            const B result = std::get<B>(signal.observe(f, i));
             if (is_nan(result.lower_raw()) || is_nan(result.upper_raw()) || result.lower_raw() > result.upper_raw()) {
                 throw std::domain_error("Undefined STL observation enclosure");
             }
@@ -290,7 +288,7 @@ typename SampledSignalInterface<P>::ObservationType
             upper = max(upper, result.upper_raw());
         }
         return B(lower, upper);
-    }, precision());
+    }, signal.precision());
 }
 
 template<class P>
@@ -299,7 +297,7 @@ typename STLSignalTraits<P>::ScalarType
     requires Same<P, ValidatedTag>
 {
     stl_require_dp(precision());
-    return std::get<FloatDPBounds>(observe(f, time));
+    return std::get<FloatDPBounds>(Detail::stl_observe_sample_window(*this, f, time));
 }
 
 template<class P>
