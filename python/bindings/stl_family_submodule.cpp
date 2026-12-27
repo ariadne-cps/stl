@@ -32,6 +32,7 @@
 #include "pybind11.hpp"
 
 #include "ariadne-stl.hpp"
+#include "stl_precision_bindings.hpp"
 
 using namespace Ariadne;
 namespace py = pybind11;
@@ -66,8 +67,8 @@ class PythonWitnessCandidate final : public SignalWitnessCandidateInterface<Sign
     py::object _refine;
 
   public:
-    PythonWitnessCandidate(py::object certify, py::object refine)
-        : _certify(std::move(certify)), _refine(std::move(refine)) {
+    PythonWitnessCandidate(py::object certify, py::object refine, STLPrecision precision = dp)
+        : Base(precision), _certify(std::move(certify)), _refine(std::move(refine)) {
         require_callback(_certify);
         require_callback(_refine);
         if (_certify.is_none())
@@ -133,8 +134,8 @@ class PythonSignalFamily final : public SignalFamilyInterface<Signal> {
     }
 
   public:
-    PythonSignalFamily(py::object cover, py::object witnesses)
-        : _cover(std::move(cover)), _witnesses(std::move(witnesses)) {
+    PythonSignalFamily(py::object cover, py::object witnesses, STLPrecision precision = dp)
+        : Base(precision), _cover(std::move(cover)), _witnesses(std::move(witnesses)) {
         require_callback(_cover);
         require_callback(_witnesses);
     }
@@ -173,6 +174,7 @@ void export_family(py::module& m, const char* family_interface, const char* fami
     using PythonCandidate = PythonWitnessCandidate<Signal>;
 
     py::class_<Candidate, std::shared_ptr<Candidate>>(m, candidate_interface)
+        .def("precision", [](const Candidate& candidate) { return STLPython::native_to_python(candidate.precision()); })
         .def("certify", [](const Candidate& candidate) {
             // Python has no const-qualified object view. The provider
             // contract requires treating certified observations as read-only.
@@ -185,9 +187,12 @@ void export_family(py::module& m, const char* family_interface, const char* fami
             return children;
         });
     py::class_<PythonCandidate, Candidate, std::shared_ptr<PythonCandidate>>(m, candidate_name)
-        .def(py::init<py::object, py::object>(), py::arg("certify"), py::arg("refine") = py::none());
+        .def(py::init([](py::object certify, py::object refine, const py::object& precision) {
+            return std::make_shared<PythonCandidate>(std::move(certify), std::move(refine), STLPython::precision_from_python(precision));
+        }), py::arg("certify"), py::arg("refine") = py::none(), py::arg("precision") = py::cast(dp));
 
     py::class_<Family, std::shared_ptr<Family>>(m, family_interface)
+        .def("precision", [](const Family& family) { return STLPython::native_to_python(family.precision()); })
         .def("visit_witness_candidates", [](const Family& family, const py::function& visitor) { family.visit_witness_candidates([&](const typename Family::WitnessHandle& candidate) {
                                                                                                      return explicit_bool(visitor(py::cast(std::const_pointer_cast<Candidate>(candidate))));
                                                                                                  }); }, py::arg("visitor"));
@@ -195,7 +200,9 @@ void export_family(py::module& m, const char* family_interface, const char* fami
     // Expose direct Python cover traversal only on the owning Python
     // provider, rather than let a borrowed native oracle escape to Python.
     py::class_<PythonFamily, Family, std::shared_ptr<PythonFamily>>(m, family_name)
-        .def(py::init<py::object, py::object>(), py::arg("cover") = py::none(), py::arg("witnesses") = py::none())
+        .def(py::init([](py::object cover, py::object witnesses, const py::object& precision) {
+            return std::make_shared<PythonFamily>(std::move(cover), std::move(witnesses), STLPython::precision_from_python(precision));
+        }), py::arg("cover") = py::none(), py::arg("witnesses") = py::none(), py::arg("precision") = py::cast(dp))
         .def("visit_cover", &PythonFamily::visit_python_cover, py::arg("visitor"));
 
     if constexpr (Same<Signal, ContinuousTimeSignalInterface<ValidatedTag>>) {

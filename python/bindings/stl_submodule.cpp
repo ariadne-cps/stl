@@ -31,6 +31,7 @@
 #include "pybind11.hpp"
 
 #include "ariadne-stl.hpp"
+#include "stl_precision_bindings.hpp"
 
 using namespace Ariadne;
 namespace py = pybind11;
@@ -96,6 +97,28 @@ ValidatedEuclideanCompactSet state_set_from_python(const py::handle& obj) {
     }
     throw py::type_error("Expected a validated compact set or exact box");
 }
+// Select the representation from the producer's declared arithmetic.
+// In particular, do not let Python's implicit scalar/vector conversions
+// turn a DP callback result into apparently native MP evidence.
+template<class P>
+STLSampleValue<P> native_state_from_python(const py::handle& obj, const STLPrecision& precision) {
+    using MPState = STLMPState<P>;
+    using DPState = typename STLSignalTraits<P>::ValueType;
+    if (std::holds_alternative<MultiplePrecision>(precision)) {
+        if (!py::isinstance<MPState>(obj)) {
+            throw py::type_error("MP STL producer must return its native MP vector");
+        }
+        return STLSampleValue<P>(std::in_place_type<MPState>, py::cast<MPState>(obj));
+    }
+    if (py::isinstance<MPState>(obj)) {
+        throw py::type_error("DP STL producer cannot return an MP state");
+    }
+    if constexpr (Same<P, ApproximateTag>) {
+        return STLSampleValue<P>(std::in_place_type<DPState>, py::cast<DPState>(obj));
+    } else {
+        return STLSampleValue<P>(std::in_place_type<DPState>, state_set_from_python(obj));
+    }
+}
 Integer exact_step(const py::handle& obj) {
     if (py::isinstance<py::int_>(obj)) {
         return python_integer(obj);
@@ -137,16 +160,36 @@ void export_signal(py::module& m, const char* name, const char* interface_name) 
         .def("empty", &Interface::empty)
         .def("time", &Interface::time)
         .def("value", &Interface::value)
+        .def("precision", [](const Interface& s) { return STLPython::native_to_python(s.precision()); })
+        .def("sample_value", [](const Interface& s, SizeType i) { return STLPython::native_to_python(s.sample_value(i)); })
+        .def("observe", [](const Interface& s, const EffectiveScalarMultivariateFunction& f, SizeType i) { return STLPython::native_to_python(s.observe(f, i)); }, py::arg("function"), py::arg("index"))
         .def("evaluate", [](const Interface& s, const py::object& t) { return s.evaluate(exact_time(t)); })
         .def("evaluate_range", [](const Interface& s, const EffectiveScalarMultivariateFunction& f, SizeType i) { return s.evaluate_range(f, i); }, py::arg("function"), py::arg("index"))
         .def("index", [](const Interface& s, const py::object& t) { return s.index(exact_time(t)); });
     if constexpr (Same<P, ValidatedTag>) {
         interface.def("range", [](const Interface& s, const py::object& time) { return s.range(physical_interval(time)); }, py::arg("time"));
+        interface.def("observe", [](const Interface& s, const EffectiveScalarMultivariateFunction& f, const py::object& time) { return STLPython::native_to_python(s.observe(f, physical_interval(time))); }, py::arg("function"), py::arg("time"));
         interface.def("evaluate_range", [](const Interface& s, const EffectiveScalarMultivariateFunction& f, const py::object& time) { return s.evaluate_range(f, physical_interval(time)); }, py::arg("function"), py::arg("time"));
     }
     auto cls = py::class_<Signal, Interface, std::shared_ptr<Signal>>(m, name);
     cls.def(py::init<const RealSpace&>())
-        .def("append", [](Signal& s, const py::object& t, const Vector<Scalar>& values) { s.append(exact_time(t), values); });
+        .def(py::init([](const RealSpace& space, const py::object& precision) {
+            return Signal(space, STLPython::precision_from_python(precision));
+        }), py::arg("space"), py::arg("precision"))
+        .def("append", [](Signal& s, const py::object& t, const py::object& values) {
+            if (py::isinstance<STLMPState<P>>(values)) {
+                s.append_native(exact_time(t), values.cast<STLMPState<P>>());
+            } else {
+                stl_require_dp(s.precision());
+                s.append(exact_time(t), values.cast<Vector<Scalar>>());
+            }
+        })
+        .def("append_native", [](Signal& s, const py::object& t, const py::object& values) {
+            if (!py::isinstance<STLMPState<P>>(values)) {
+                throw py::type_error("Expected a native MP state vector");
+            }
+            s.append_native(exact_time(t), values.cast<STLMPState<P>>());
+        });
     if constexpr (Same<P, ApproximateTag>) {
         cls.def("append_point", [](Signal& s, const py::object& t, const FloatDPApproximationPoint& point) { s.append_point(exact_time(t), point); });
         cls.def("values", [](const Signal& s, SizeType i) { return s.value(i).vector(); });
@@ -168,7 +211,10 @@ void export_discrete_signal(py::module& m, const char* interface_name, const cha
     py::class_<Interface, Base, std::shared_ptr<Interface>>(m, interface_name)
         .def("first_step", &Interface::first_step)
         .def("step", &Interface::step)
-        .def("evaluate", [](const Interface& s, const py::object& k) { return s.evaluate(exact_step(k)); });
+        .def("evaluate", [](const Interface& s, const py::object& k) { return s.evaluate(exact_step(k)); })
+        .def("state_at", [](const Interface& s, const py::object& k) {
+            return STLPython::native_to_python(s.sample_value(s.index(Rational(exact_step(k)))));
+        });
     py::class_<Signal, Interface, std::shared_ptr<Signal>>(m, name)
         .def(py::init([](const RealSpace& space, const py::object& first, SizeType n, py::function callback) {
             return Signal(space, exact_step(first), n, [callback](const Integer& k) -> Value {
@@ -179,7 +225,14 @@ void export_discrete_signal(py::module& m, const char* interface_name, const cha
                     return state_set_from_python(callback(k));
                 }
             });
-        }));
+        }))
+        .def(py::init([](const RealSpace& space, const py::object& first, SizeType n, py::function callback, const py::object& precision) {
+            const auto pr = STLPython::precision_from_python(precision);
+            return Signal(space, exact_step(first), n, pr, [callback, pr](const Integer& k) {
+                py::gil_scoped_acquire lock;
+                return native_state_from_python<P>(callback(k), pr);
+            });
+        }), py::arg("space"), py::arg("first"), py::arg("size"), py::arg("callback"), py::arg("precision"));
 }
 void export_continuous_signals(py::module& m) {
     using ApproximateInterface = ContinuousTimeSignalInterface<ApproximateTag>;
@@ -187,6 +240,9 @@ void export_continuous_signals(py::module& m) {
     py::class_<ApproximateInterface, std::shared_ptr<ApproximateInterface>>(m, "ApproximateContinuousTimeSignalInterface")
         .def("space", &ApproximateInterface::space, py::return_value_policy::copy)
         .def("domain", [](const ApproximateInterface& s) { return endpoints(s.domain()); })
+        .def("precision", [](const ApproximateInterface& s) { return STLPython::native_to_python(s.precision()); })
+        .def("state_at", [](const ApproximateInterface& s, const py::object& t) { return STLPython::native_to_python(s.state_at(exact_time(t))); })
+        .def("observe", [](const ApproximateInterface& s, const EffectiveScalarMultivariateFunction& f, const py::object& t) { return STLPython::native_to_python(s.observe(f, exact_time(t))); }, py::arg("function"), py::arg("time"))
         .def("evaluate", [](const ApproximateInterface& s, const py::object& t) { return s.evaluate(exact_time(t)); })
         .def("evaluate_range", [](const ApproximateInterface& s, const EffectiveScalarMultivariateFunction& f, const py::object& t) { return s.evaluate_range(f, exact_time(t)); }, py::arg("function"), py::arg("time"));
     py::class_<ApproximateSignal, ApproximateInterface, std::shared_ptr<ApproximateSignal>>(m, "ApproximateContinuousTimeSignal")
@@ -195,12 +251,28 @@ void export_continuous_signals(py::module& m) {
                 py::gil_scoped_acquire lock;
                 return callback(t).cast<FloatDPApproximationPoint>();
             });
-        }));
+        }))
+        .def(py::init([](const RealSpace& space, const py::object& domain, py::function callback, const py::object& precision) {
+            const auto pr = STLPython::precision_from_python(precision);
+            return ApproximateSignal(space, physical_interval(domain), pr, [callback, pr](const Rational& t) {
+                py::gil_scoped_acquire lock;
+                return native_state_from_python<ApproximateTag>(callback(t), pr);
+            });
+        }), py::arg("space"), py::arg("domain"), py::arg("callback"), py::arg("precision"));
     using ValidatedInterface = ContinuousTimeSignalInterface<ValidatedTag>;
     using ValidatedSignal = FunctionalContinuousTimeSignal<ValidatedTag>;
     py::class_<ValidatedInterface, std::shared_ptr<ValidatedInterface>>(m, "ValidatedContinuousTimeSignalInterface")
         .def("space", &ValidatedInterface::space, py::return_value_policy::copy)
         .def("domain", [](const ValidatedInterface& s) { return endpoints(s.domain()); })
+        .def("precision", [](const ValidatedInterface& s) { return STLPython::native_to_python(s.precision()); })
+        .def("state_at", [](const ValidatedInterface& s, const py::object& t) { return STLPython::native_to_python(s.state_at(exact_time(t))); })
+        .def("state_range", [](const ValidatedInterface& s, const py::object& t) { return STLPython::native_to_python(s.state_range(physical_interval(t))); })
+        .def("observe", [](const ValidatedInterface& s, const EffectiveScalarMultivariateFunction& f, const py::object& t) {
+            if (py::isinstance<py::tuple>(t) || py::isinstance<py::list>(t)) {
+                return STLPython::native_to_python(s.observe(f, physical_interval(t)));
+            }
+            return STLPython::native_to_python(s.observe(f, exact_time(t)));
+        }, py::arg("function"), py::arg("time"))
         .def("evaluate", [](const ValidatedInterface& s, const py::object& t) { return s.evaluate(exact_time(t)); })
         .def("range", [](const ValidatedInterface& s, const py::object& time) { return s.range(physical_interval(time)); })
         .def("evaluate_range", [](const ValidatedInterface& s, const EffectiveScalarMultivariateFunction& f, const py::object& t) {
@@ -216,7 +288,17 @@ void export_continuous_signals(py::module& m) {
                     return state_set_from_python(point(t)); }, [range](const RationalInterval& time) {
                     py::gil_scoped_acquire lock;
                     return state_set_from_python(range(endpoints(time))); });
-        }));
+        }))
+        .def(py::init([](const RealSpace& space, const py::object& domain, py::function point, py::function range, const py::object& precision) {
+            const auto pr = STLPython::precision_from_python(precision);
+            return ValidatedSignal(space, physical_interval(domain), pr, [point, pr](const Rational& t) {
+                py::gil_scoped_acquire lock;
+                return native_state_from_python<ValidatedTag>(point(t), pr);
+            }, [range, pr](const RationalInterval& time) {
+                py::gil_scoped_acquire lock;
+                return native_state_from_python<ValidatedTag>(range(endpoints(time)), pr);
+            });
+        }), py::arg("space"), py::arg("domain"), py::arg("point"), py::arg("range"), py::arg("precision"));
 }
 } // namespace
 

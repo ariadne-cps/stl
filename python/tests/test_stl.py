@@ -121,3 +121,50 @@ def test_unrestricted_monitor_defaults():
     refined = SampledSignalFamily(witnesses=lambda: [root])
     assert find_signal_witness(formula, refined, 0) is witness
     assert find_signal_witness(formula, refined, 0, STLSignalFamilyMonitorOptions(0, 256, 8)) is None
+
+
+
+def test_mp_producer_binding_smoke():
+    x = RealVariable("x")
+    space = RealSpace([x])
+    pr = MultiplePrecision(128)
+    formula = G(predicate(RealExpression(x) > Real(0)), (0, 1))
+    point = FloatMPApproximationVector([1], pr)
+    box = FloatMPBoundsVector([1], pr)
+
+    approximate = ApproximateSTLSampledSignal(space, pr)
+    validated = ValidatedSTLSampledSignal(space, pr)
+    assert validated.precision().bits() == 128
+    for t in (0, 1):
+        approximate.append(t, point)
+        validated.append_native(t, box)
+    assert isinstance(approximate.sample_value(0), FloatMPApproximationVector)
+    assert isinstance(validated.sample_value(0), FloatMPBoundsVector)
+    assert satisfies(formula, approximate, 0)
+    assert definitely(satisfies(formula, validated, 0))
+
+    discrete = ValidatedDiscreteTimeSignal(space, 3, 2, lambda k: box, precision=pr)
+    assert isinstance(discrete.state_at(3), FloatMPBoundsVector)
+    assert definitely(satisfies(formula, discrete, 3))
+    continuous = ApproximateContinuousTimeSignal(space, (0, 1), lambda t: point, precision=pr)
+    enclosed = ValidatedContinuousTimeSignal(space, (0, 1), lambda t: box,
+                                             lambda window: box, precision=pr)
+    assert isinstance(continuous.state_at(0), FloatMPApproximationVector)
+    assert isinstance(enclosed.state_range((0, 1)), FloatMPBoundsVector)
+    assert definitely(satisfies(formula, enclosed, 0))
+
+    candidate = SampledSignalWitnessCandidate(lambda: validated, precision=pr)
+    family = SampledSignalFamily(lambda: ([validated], True), lambda: [candidate], precision=pr)
+    assert family.precision().bits() == candidate.precision().bits() == 128
+    assert definitely(A(formula, family, 0))
+    assert find_signal_witness(formula, family, 0) is candidate
+
+    # A DP vector cannot be silently promoted by the MP callback adapter.
+    bad = ValidatedDiscreteTimeSignal(space, 0, 2,
+                                      lambda k: FloatDPBoundsVector([1], dp), precision=pr)
+    try:
+        satisfies(formula, bad, 0)
+    except TypeError:
+        pass
+    else:
+        raise AssertionError("MP producer accepted a DP callback result")
