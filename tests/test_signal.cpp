@@ -251,6 +251,84 @@ class Fixture : public Ariadne::Testing::ContextFixture {
         ARIADNE_TESTING_PROVE(dp_signal.empty());
     }
 
+    void test_native_discrete_trace() {
+        using Approximate = FunctionalDiscreteTimeSignal<ApproximateTag>;
+        using Validated = FunctionalDiscreteTimeSignal<ValidatedTag>;
+        const RealVariable x("x");
+        const RealSpace space({x});
+        const auto f = make_function(space, RealExpression(x) - 1);
+        Rational delta(1);
+        for (SizeType i = 0; i < 80u; ++i) {
+            delta = delta / Rational(2);
+        }
+        for (const auto pr: {MultiplePrecision(128u), MultiplePrecision(256u)}) {
+            const Approximate::NativeEvaluator point = [pr, delta](const Integer& k) {
+                const Rational state = Rational(1) + Rational(k) * delta;
+                return Approximate::SampleValueType(std::in_place_type<STLMPState<ApproximateTag>>,
+                                                     STLMPState<ApproximateTag>{FloatMPApproximation(state, pr)});
+            };
+            const Validated::NativeEvaluator box = [pr, delta](const Integer& k) {
+                const Rational state = Rational(1) + Rational(k) * delta;
+                return Validated::SampleValueType(std::in_place_type<STLMPState<ValidatedTag>>,
+                                                   STLMPState<ValidatedTag>{FloatMPBounds(state, state, pr)});
+            };
+            const Approximate approximate(space, Integer(2), 3u, pr, point);
+            const Validated validated(space, Integer(2), 3u, pr, box);
+            const SampledSignalInterface<ApproximateTag>& ap = approximate;
+            const SampledSignalInterface<ValidatedTag>& va = validated;
+            ARIADNE_TESTING_PROVE(std::get<MultiplePrecision>(va.precision()) == pr);
+            ARIADNE_TESTING_PROVE(va.time(0u) == Rational(2));
+            ARIADNE_TESTING_PROVE(va.time(2u) == Rational(4));
+            const auto state = approximate.state_at(Integer(3));
+            const auto& values = std::get<STLMPState<ApproximateTag>>(state);
+            ARIADNE_TESTING_PROVE(values.get(0).raw() == FloatMP(Rational(1) + Rational(3) * delta, pr));
+            const auto observation = std::get<FloatMPApproximation>(ap.observe(f, 1u));
+            ARIADNE_TESTING_PROVE(observation.precision() == pr);
+            ARIADNE_TESTING_PROVE(observation.raw() == FloatMP(Rational(3) * delta, pr));
+            const auto hull = std::get<FloatMPBounds>(va.observe(f, RationalInterval(Rational(2), Rational(4))));
+            ARIADNE_TESTING_PROVE(hull.precision() == pr);
+            ARIADNE_TESTING_PROVE(hull.lower_raw() == FloatMP(Rational(2) * delta, pr));
+            ARIADNE_TESTING_PROVE(hull.upper_raw() == FloatMP(Rational(4) * delta, pr));
+            ARIADNE_TESTING_EXPECT_THROWS(std::out_of_range, (void)validated.state_at(Integer(1)));
+            ARIADNE_TESTING_EXPECT_THROWS(std::out_of_range, (void)ap.sample_value(3u));
+            ARIADNE_TESTING_EXPECT_THROWS(std::invalid_argument, (void)validated.evaluate(Integer(2)));
+            const Validated empty(space, Integer(2), 0u, pr, box);
+            ARIADNE_TESTING_PROVE(empty.empty());
+            ARIADNE_TESTING_PROVE(std::get<MultiplePrecision>(empty.precision()) == pr);
+
+            const Validated wrong_bits(space, Integer(2), 1u, pr, [](const Integer&) {
+                return Validated::SampleValueType(std::in_place_type<STLMPState<ValidatedTag>>,
+                                                   STLMPState<ValidatedTag>{FloatMPBounds(1, MultiplePrecision(64u))});
+            });
+            ARIADNE_TESTING_EXPECT_THROWS(std::invalid_argument, (void)wrong_bits.observe(f, 0u));
+            const auto dp_set = stl_compact_set(FloatDPExactBox{FloatDPExactInterval(FloatDP(1, dp), FloatDP(2, dp))});
+            const Validated wrong_type(space, Integer(2), 1u, pr, [dp_set](const Integer&) {
+                return Validated::SampleValueType(std::in_place_type<Validated::ValueType>, dp_set);
+            });
+            ARIADNE_TESTING_EXPECT_THROWS(std::invalid_argument, (void)wrong_type.sample_value(0u));
+            const Approximate malformed(space, Integer(2), 1u, pr, [pr](const Integer&) {
+                return Approximate::SampleValueType(std::in_place_type<STLMPState<ApproximateTag>>,
+                                                     STLMPState<ApproximateTag>(0u, FloatMPApproximation(0, pr)));
+            });
+            ARIADNE_TESTING_EXPECT_THROWS(std::invalid_argument, (void)malformed.observe(f, 0u));
+        }
+        const MultiplePrecision p53(53u);
+        const Validated native_dp(space, Integer(0), 1u, dp, [](const Integer&) {
+            const auto set = stl_compact_set(FloatDPExactBox{FloatDPExactInterval(FloatDP(2, dp), FloatDP(3, dp))});
+            return Validated::SampleValueType(std::in_place_type<Validated::ValueType>, set);
+        });
+        const auto dp_observation = native_dp.observe(f, 0u);
+        ARIADNE_TESTING_EXPECT_SAME(std::get<FloatDPBounds>(dp_observation), FloatDPBounds(1, 2, dp));
+        const Validated native_mp53(space, Integer(0), 1u, p53, [p53](const Integer&) {
+            return Validated::SampleValueType(std::in_place_type<STLMPState<ValidatedTag>>,
+                                               STLMPState<ValidatedTag>{FloatMPBounds(2, 3, p53)});
+        });
+        const auto mp_observation = std::get<FloatMPBounds>(native_mp53.observe(f, 0u));
+        ARIADNE_TESTING_PROVE(mp_observation.precision() == p53);
+        ARIADNE_TESTING_PROVE(mp_observation.lower_raw() == FloatMP(1, p53));
+        ARIADNE_TESTING_PROVE(mp_observation.upper_raw() == FloatMP(2, p53));
+    }
+
     void test_times() {
         RealVariable x("x");
         STLSampledSignal s(RealSpace({x}));
@@ -638,6 +716,7 @@ int main(int argc, char** argv) {
     ARIADNE_TESTING_ADD_TEST(Fixture, test_numerical_precision);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_erased_observation);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_native_sampled_trace);
+    ARIADNE_TESTING_ADD_TEST(Fixture, test_native_discrete_trace);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_times);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_index_boundaries);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_dimensions);

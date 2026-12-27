@@ -195,15 +195,35 @@ typename SampledSignalInterface<P>::SampleValueType
         throw std::out_of_range("STL sample index outside signal domain");
     }
     auto result = sample_value_impl(i);
+    check_sample_value(result);
+    return result;
+}
+
+template<class P>
+void SampledSignalInterface<P>::check_sample_value(const SampleValueType& result) const {
     if (const auto* native = std::get_if<STLMPState<P>>(&result)) {
         check_mp_state(*native, dimension(), precision());
     } else {
         stl_require_dp(precision());
-        if (std::get<ValueType>(result).dimension() != dimension()) {
-            throw std::invalid_argument("STL signal dimension mismatch");
+        const auto& value = std::get<ValueType>(result);
+        if constexpr (Same<P, ApproximateTag>) {
+            check_point(value, dimension());
+        } else {
+            if (value.dimension() != dimension()) {
+                throw std::invalid_argument("STL signal dimension mismatch");
+            }
         }
     }
-    return result;
+}
+
+template<class P>
+typename SampledSignalInterface<P>::ObservationType
+    SampledSignalInterface<P>::observe_impl(const EffectiveScalarMultivariateFunction& f, SizeType i) const {
+    if (const auto* pr = std::get_if<MultiplePrecision>(&precision())) {
+        const auto state = sample_value(i);
+        return stl_observation_range(f, std::get<STLMPState<P>>(state), *pr);
+    }
+    return evaluate_range(f, i);
 }
 
 template<class P>
@@ -499,16 +519,6 @@ void BasicSTLSampledSignal<P>::append_native(const Rational& t, const STLMPState
 template<class P>
 typename BasicSTLSampledSignal<P>::SampleValueType BasicSTLSampledSignal<P>::sample_value_impl(SizeType i) const {
     return _samples.at(i).value;
-}
-
-template<class P>
-typename BasicSTLSampledSignal<P>::ObservationType
-    BasicSTLSampledSignal<P>::observe_impl(const EffectiveScalarMultivariateFunction& f, SizeType i) const {
-    if (const auto* pr = std::get_if<MultiplePrecision>(&this->precision())) {
-        const auto& values = std::get<STLMPState<P>>(_samples.at(i).value);
-        return stl_observation_range(f, values, *pr);
-    }
-    return SampledSignalInterface<P>::observe_impl(f, i);
 }
 
 template<class P>

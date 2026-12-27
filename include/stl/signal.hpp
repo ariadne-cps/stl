@@ -129,11 +129,12 @@ class SampledSignalInterface : public STLSignalPrecision {
         stl_require_dp(precision());
         return SampleValueType(std::in_place_type<ValueType>, value(i));
     }
-    /** @brief Native observation provider; default forwards only to a DP oracle. */
-    virtual ObservationType observe_impl(const EffectiveScalarMultivariateFunction& f, SizeType i) const {
-        stl_require_dp(precision());
-        return evaluate_range(f, i);
-    }
+    /** @brief Check a state provider's dimension, representation and precision. */
+    void check_sample_value(const SampleValueType&) const;
+    /** @brief Default observation: existing DP oracle or native MP state.
+     *  Correlated producers can override this without materializing a state box.
+     */
+    virtual ObservationType observe_impl(const EffectiveScalarMultivariateFunction& f, SizeType i) const;
 
   public:
     virtual ~SampledSignalInterface() = default;
@@ -295,18 +296,38 @@ template<class P>
 class FunctionalDiscreteTimeSignal final : public DiscreteTimeSignalInterface<P> {
   public:
     using ValueType = typename STLSignalTraits<P>::ValueType;
+    using SampleValueType = STLSampleValue<P>;
     using Evaluator = std::function<ValueType(const Integer&)>;
+    using NativeEvaluator = std::function<SampleValueType(const Integer&)>;
 
   private:
     RealSpace _space;
     Integer _first;
     SizeType _size;
-    Evaluator _evaluate;
+    NativeEvaluator _evaluate;
+
+    static NativeEvaluator adapt(Evaluator evaluator) {
+        if (!evaluator) {
+            throw std::invalid_argument("Missing STL step evaluator");
+        }
+        return [evaluator = std::move(evaluator)](const Integer& k) {
+            return SampleValueType(std::in_place_type<ValueType>, evaluator(k));
+        };
+    }
+
+  protected:
+    SampleValueType sample_value_impl(SizeType i) const override {
+        return _evaluate(this->step(i));
+    }
 
   public:
-    /** @brief Construct a signal of n consecutive steps starting at first. */
+    /** @brief Construct a legacy DP signal of n consecutive steps. */
     FunctionalDiscreteTimeSignal(const RealSpace& space, const Integer& first, SizeType n, Evaluator evaluator)
-        : _space(space), _first(first), _size(n), _evaluate(std::move(evaluator)) {
+        : FunctionalDiscreteTimeSignal(space, first, n, dp, adapt(std::move(evaluator))) {}
+    /** @brief Construct a trace using its producer's precision and state oracle. */
+    FunctionalDiscreteTimeSignal(const RealSpace& space, const Integer& first, SizeType n,
+                                 STLPrecision precision, NativeEvaluator evaluator)
+        : DiscreteTimeSignalInterface<P>(precision), _space(space), _first(first), _size(n), _evaluate(std::move(evaluator)) {
         if (!_evaluate) {
             throw std::invalid_argument("Missing STL step evaluator");
         }
@@ -314,22 +335,19 @@ class FunctionalDiscreteTimeSignal final : public DiscreteTimeSignalInterface<P>
     const RealSpace& space() const override { return _space; }
     SizeType size() const override { return _size; }
     Integer first_step() const override { return _first; }
-    ValueType evaluate(const Integer& k) const override {
+    /** @brief Evaluate a step without changing the trace's numerical precision. */
+    SampleValueType state_at(const Integer& k) const {
         if (k < _first || k >= _first + Integer(_size)) {
             throw std::out_of_range("STL step outside the signal domain");
         }
         auto result = _evaluate(k);
-        if (result.dimension() != _space.dimension()) {
-            throw std::invalid_argument("STL signal dimension mismatch");
-        }
-        if constexpr (Same<P, ApproximateTag>) {
-            for (SizeType i = 0; i < result.dimension(); ++i) {
-                if (!is_finite(result[i].raw())) {
-                    throw std::invalid_argument("STL point must be finite");
-                }
-            }
-        }
+        this->check_sample_value(result);
         return result;
+    }
+    /** @brief Legacy DP access, never a projection of an MP state. */
+    ValueType evaluate(const Integer& k) const override {
+        stl_require_dp(this->precision());
+        return std::get<ValueType>(state_at(k));
     }
 };
 
@@ -407,9 +425,7 @@ class BasicSTLSampledSignal : public SampledSignalInterface<P> {
 
   protected:
     using SampleValueType = STLSampleValue<P>;
-    using ObservationType = STLObservation<P>;
     SampleValueType sample_value_impl(SizeType i) const override;
-    ObservationType observe_impl(const EffectiveScalarMultivariateFunction&, SizeType) const override;
 
   public:
     using ValueType = typename STLSignalTraits<P>::ValueType;
