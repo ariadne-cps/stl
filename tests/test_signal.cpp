@@ -93,6 +93,42 @@ class ReportedDimensionSet final : public ValidatedEuclideanCompactSetInterface 
 class Fixture : public Ariadne::Testing::ContextFixture {
   public:
     explicit Fixture(Ariadne::Testing::Context& context) : ContextFixture(context) {}
+    void test_numerical_precision() {
+        RealVariable x("x");
+        RealSpace sp({x});
+        const auto f = make_function(sp, RealExpression(x) - 1);
+        const STLSampledSignal empty(sp);
+        ARIADNE_TESTING_PROVE(empty.precision() == dp);
+
+        Rational delta(1);
+        for (SizeType i = 0; i < 80u; ++i) {
+            delta = delta / Rational(2);
+        }
+        const Rational state = Rational(1) + delta;
+        const Vector<FloatDPBounds> dp_values{FloatDPBounds(state, state, dp)};
+        const auto dp_margin = stl_observation_range(f, dp_values, dp);
+        ARIADNE_TESTING_PROVE(dp_margin.lower_raw() <= 0);
+        ARIADNE_TESTING_PROVE(dp_margin.upper_raw() > 0);
+
+        using A = STLNumericTraits<ApproximateTag, FloatMP>::ScalarType;
+        using V = STLNumericTraits<ValidatedTag, FloatMP>::ScalarType;
+        for (const auto precision: {MultiplePrecision(128u), MultiplePrecision(256u)}) {
+            const Vector<A> point{A(state, precision)};
+            const Vector<V> bounds{V(state, state, precision)};
+            const auto approximate = stl_observation_range(f, point, precision);
+            const auto validated = stl_observation_range(f, bounds, precision);
+            ARIADNE_TESTING_PROVE(approximate.precision() == precision);
+            ARIADNE_TESTING_PROVE(validated.precision() == precision);
+            ARIADNE_TESTING_PROVE(approximate.raw() == FloatMP(delta, precision));
+            ARIADNE_TESTING_PROVE(validated.lower_raw() == FloatMP(delta, precision));
+            ARIADNE_TESTING_PROVE(validated.upper_raw() == FloatMP(delta, precision));
+        }
+        const MultiplePrecision p128(128u), p256(256u);
+        const Vector<V> values{V(state, state, p128)};
+        ARIADNE_TESTING_EXPECT_THROWS(std::invalid_argument, (void)stl_observation_range(f, values, p256));
+        ARIADNE_TESTING_EXPECT_THROWS(std::invalid_argument, stl_require_precision(A(state, p128), p256));
+    }
+
     void test_times() {
         RealVariable x("x");
         STLSampledSignal s(RealSpace({x}));
@@ -475,6 +511,7 @@ class Fixture : public Ariadne::Testing::ContextFixture {
 };
 int main(int argc, char** argv) {
     ARIADNE_TESTING_SUITE("test_signal");
+    ARIADNE_TESTING_ADD_TEST(Fixture, test_numerical_precision);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_times);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_index_boundaries);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_dimensions);

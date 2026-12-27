@@ -39,6 +39,7 @@
 #include "geometry/point.hpp"
 #include "geometry/set.hpp"
 #include "interval/interval.hpp"
+#include "stl/precision.hpp"
 #include "symbolic/space.hpp"
 
 namespace Ariadne {
@@ -49,20 +50,37 @@ struct STLSignalTraits;
 
 /** @brief Approximate signals represent one numerical trajectory. */
 template<>
-struct STLSignalTraits<ApproximateTag> {
+struct STLSignalTraits<ApproximateTag> : STLNumericTraits<ApproximateTag> {
     using ValueType = FloatDPApproximationPoint;
-    using ScalarType = FloatDPApproximation;
 };
 
 /** @brief Validated signals enclose a nonempty family of trajectories. */
 template<>
-struct STLSignalTraits<ValidatedTag> {
+struct STLSignalTraits<ValidatedTag> : STLNumericTraits<ValidatedTag> {
     using ValueType = ValidatedEuclideanCompactSet;
-    using ScalarType = FloatDPBounds;
 };
 
 /** @brief Enclose a scalar observation on an abstract compact set using its bounding box. */
 FloatDPBounds stl_observation_range(const EffectiveScalarMultivariateFunction&, const ValidatedEuclideanCompactSet&);
+
+/** @brief Evaluate an effective scalar function on numerical values at their declared precision.
+ *  @details Both approximate points and validated interval vectors use this same
+ *  evaluation path. No geometric DP bounding box or precision conversion is involved.
+ */
+template<class X>
+X stl_observation_range(const EffectiveScalarMultivariateFunction& f, const Vector<X>& values,
+                        typename X::PrecisionType precision) {
+    if (f.argument_size() != values.size()) {
+        throw std::invalid_argument("STL observation dimension mismatch");
+    }
+    stl_require_precision(values.zero_element(), precision);
+    for (SizeType i = 0; i < values.size(); ++i) {
+        stl_require_precision(values.get(i), precision);
+    }
+    const X result = f(values);
+    stl_require_precision(result, precision);
+    return result;
+}
 
 /** @brief Construct a compact set from an exact box without imposing boxes on other signals. */
 ValidatedEuclideanCompactSet stl_compact_set(const FloatDPExactBox&);
@@ -78,8 +96,11 @@ class SampledSignalInterface {
     using Paradigm = P;
     using ValueType = typename STLSignalTraits<P>::ValueType;
     using ScalarType = typename STLSignalTraits<P>::ScalarType;
+    using PrecisionType = typename STLSignalTraits<P>::PrecisionType;
 
     virtual ~SampledSignalInterface() = default;
+    /** @brief Numerical precision, including for an empty signal. */
+    PrecisionType precision() const { return dp; }
     /** @brief Ordered observed state variables. */
     virtual const RealSpace& space() const = 0;
     /** @brief Number of samples. */
@@ -146,7 +167,11 @@ class ContinuousTimeSignalInterface<ApproximateTag> {
   public:
     using Paradigm = ApproximateTag;
     using ValueType = STLSignalTraits<ApproximateTag>::ValueType;
+    using ScalarType = STLSignalTraits<ApproximateTag>::ScalarType;
+    using PrecisionType = STLSignalTraits<ApproximateTag>::PrecisionType;
     virtual ~ContinuousTimeSignalInterface() = default;
+    /** @brief Numerical precision of the signal. */
+    PrecisionType precision() const { return dp; }
     /** @brief Ordered observed state variables. */
     virtual const RealSpace& space() const = 0;
     /** @brief Finite closed physical-time domain. */
@@ -169,7 +194,11 @@ class ContinuousTimeSignalInterface<ValidatedTag> {
   public:
     using Paradigm = ValidatedTag;
     using ValueType = STLSignalTraits<ValidatedTag>::ValueType;
+    using ScalarType = STLSignalTraits<ValidatedTag>::ScalarType;
+    using PrecisionType = STLSignalTraits<ValidatedTag>::PrecisionType;
     virtual ~ContinuousTimeSignalInterface() = default;
+    /** @brief Numerical precision of the signal. */
+    PrecisionType precision() const { return dp; }
     /** @brief Ordered observed state variables. */
     virtual const RealSpace& space() const = 0;
     /** @brief Finite closed physical-time domain. */

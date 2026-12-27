@@ -32,6 +32,7 @@
 #include "stl/gradient.hpp"
 #include "stl/monitor.hpp"
 #include "stl/predicate.hpp"
+#include "stl/precision.hpp"
 #include "stl/semantics.hpp"
 #include "stl/signal.hpp"
 #include "stl/signal_family.hpp"

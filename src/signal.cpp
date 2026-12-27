@@ -145,7 +145,7 @@ FloatDPBounds stl_observation_range(const EffectiveScalarMultivariateFunction& f
     for (SizeType i = 0; i < box.dimension(); ++i) {
         bounds[i] = FloatDPBounds(box[i].lower_bound().raw(), box[i].upper_bound().raw());
     }
-    return f(bounds);
+    return stl_observation_range(f, bounds, dp);
 }
 
 template<class P>
@@ -157,10 +157,7 @@ typename STLSignalTraits<P>::ScalarType
     if constexpr (Same<P, ApproximateTag>) {
         const auto point = value(i);
         check_point(point, dimension());
-        if (f.argument_size() != dimension()) {
-            throw std::invalid_argument("STL observation dimension mismatch");
-        }
-        return f(point.vector());
+        return stl_observation_range(f, point.vector(), this->precision());
     } else {
         const auto set = value(i);
         if (set.dimension() != dimension()) {
@@ -286,10 +283,7 @@ FloatDPApproximation ContinuousTimeSignalInterface<ApproximateTag>::evaluate_ran
     check_time(domain(), t);
     const auto point = evaluate(t);
     check_point(point, space().dimension());
-    if (f.argument_size() != point.dimension()) {
-        throw std::invalid_argument("STL observation dimension mismatch");
-    }
-    return f(point.vector());
+    return stl_observation_range(f, point.vector(), precision());
 }
 
 FloatDPBounds ContinuousTimeSignalInterface<ValidatedTag>::evaluate_range(
