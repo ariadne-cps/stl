@@ -129,6 +129,32 @@ void check_point(const FloatDPApproximationPoint& point, SizeType dimension) {
     }
 }
 
+// Check the native MP state without projecting it into DP geometry.
+template<class X>
+void check_mp_state(const Vector<X>& values, SizeType dimension, const STLPrecision& precision) {
+    if (values.size() != dimension) {
+        throw std::invalid_argument("STL sample dimension mismatch");
+    }
+    const auto* expected = std::get_if<MultiplePrecision>(&precision);
+    if (!expected) {
+        throw std::invalid_argument("STL numerical precision mismatch");
+    }
+    stl_require_precision(values.zero_element(), *expected);
+    for (SizeType i = 0; i < values.size(); ++i) {
+        const auto& v = values.get(i);
+        stl_require_precision(v, *expected);
+        if constexpr (Same<X, FloatMPApproximation>) {
+            if (!is_finite(v.raw())) {
+                throw std::invalid_argument("STL point must be finite");
+            }
+        } else {
+            if (!is_finite(v.lower_raw()) || !is_finite(v.upper_raw()) || v.lower_raw() > v.upper_raw()) {
+                throw std::invalid_argument("STL interval sample must be finite and ordered");
+            }
+        }
+    }
+}
+
 } // namespace
 
 ValidatedEuclideanCompactSet stl_compact_set(const FloatDPExactBox& box) {
@@ -159,6 +185,24 @@ typename SampledSignalInterface<P>::ObservationType
     }
     auto result = observe_impl(f, i);
     stl_require_observation_precision(result, precision());
+    return result;
+}
+
+template<class P>
+typename SampledSignalInterface<P>::SampleValueType
+    SampledSignalInterface<P>::sample_value(SizeType i) const {
+    if (i >= size()) {
+        throw std::out_of_range("STL sample index outside signal domain");
+    }
+    auto result = sample_value_impl(i);
+    if (const auto* native = std::get_if<STLMPState<P>>(&result)) {
+        check_mp_state(*native, dimension(), precision());
+    } else {
+        stl_require_dp(precision());
+        if (std::get<ValueType>(result).dimension() != dimension()) {
+            throw std::invalid_argument("STL signal dimension mismatch");
+        }
+    }
     return result;
 }
 
@@ -221,28 +265,41 @@ typename STLSignalTraits<P>::ValueType
 }
 
 template<class P>
+typename SampledSignalInterface<P>::ObservationType
+    SampledSignalInterface<P>::observe(const EffectiveScalarMultivariateFunction& f, const RationalInterval& time) const
+    requires Same<P, ValidatedTag>
+{
+    const auto [first, last] = sample_window(*this, time);
+    return std::visit([&](const auto& pr) -> ObservationType {
+        using PR = std::decay_t<decltype(pr)>;
+        using F = std::conditional_t<Same<PR, DoublePrecision>, FloatDP, FloatMP>;
+        using B = Bounds<F>;
+        const auto checked = [&](SizeType i) {
+            const B result = std::get<B>(observe(f, i));
+            if (is_nan(result.lower_raw()) || is_nan(result.upper_raw()) || result.lower_raw() > result.upper_raw()) {
+                throw std::domain_error("Undefined STL observation enclosure");
+            }
+            return result;
+        };
+        const auto initial = checked(first);
+        F lower = initial.lower_raw();
+        F upper = initial.upper_raw();
+        for (SizeType i = first + 1; i < last; ++i) {
+            const auto result = checked(i);
+            lower = min(lower, result.lower_raw());
+            upper = max(upper, result.upper_raw());
+        }
+        return B(lower, upper);
+    }, precision());
+}
+
+template<class P>
 typename STLSignalTraits<P>::ScalarType
     SampledSignalInterface<P>::evaluate_range(const EffectiveScalarMultivariateFunction& f, const RationalInterval& time) const
     requires Same<P, ValidatedTag>
 {
     stl_require_dp(precision());
-    const auto [first, last] = sample_window(*this, time);
-    const auto checked = [&](SizeType i) {
-        const auto result = evaluate_range(f, i);
-        if (is_nan(result.lower_raw()) || is_nan(result.upper_raw()) || result.lower_raw() > result.upper_raw()) {
-            throw std::domain_error("Undefined STL observation enclosure");
-        }
-        return result;
-    };
-    const auto initial = checked(first);
-    FloatDP lower = initial.lower_raw();
-    FloatDP upper = initial.upper_raw();
-    for (SizeType i = first + 1; i < last; ++i) {
-        const auto result = checked(i);
-        lower = min(lower, result.lower_raw());
-        upper = max(upper, result.upper_raw());
-    }
-    return FloatDPBounds(lower, upper);
+    return std::get<FloatDPBounds>(observe(f, time));
 }
 
 template<class P>
@@ -407,7 +464,7 @@ ValidatedEuclideanCompactSet FunctionalContinuousTimeSignal<ValidatedTag>::range
 }
 
 template<class P>
-void BasicSTLSampledSignal<P>::append_value(const Rational& t, const ValueType& value) {
+void BasicSTLSampledSignal<P>::check_append_time(const Rational& t) const {
     if (!is_finite(t)) {
         throw std::invalid_argument("STL timestamps must be finite");
     }
@@ -417,6 +474,12 @@ void BasicSTLSampledSignal<P>::append_value(const Rational& t, const ValueType& 
             throw std::invalid_argument("STL timestamps must be strictly increasing");
         }
     }
+}
+
+template<class P>
+void BasicSTLSampledSignal<P>::append_value(const Rational& t, const ValueType& value) {
+    stl_require_dp(this->precision());
+    check_append_time(t);
     if (value.dimension() != this->dimension()) {
         throw std::invalid_argument("STL sample dimension mismatch");
     }
@@ -425,7 +488,29 @@ void BasicSTLSampledSignal<P>::append_value(const Rational& t, const ValueType& 
     } else {
         (void)checked_bounding_box(value, value.dimension());
     }
-    _samples.emplace_back(t, value);
+    _samples.emplace_back(t, SampleValueType(std::in_place_type<ValueType>, value));
+}
+
+template<class P>
+void BasicSTLSampledSignal<P>::append_native(const Rational& t, const STLMPState<P>& values) {
+    check_append_time(t);
+    check_mp_state(values, this->dimension(), this->precision());
+    _samples.emplace_back(t, SampleValueType(std::in_place_type<STLMPState<P>>, values));
+}
+
+template<class P>
+typename BasicSTLSampledSignal<P>::SampleValueType BasicSTLSampledSignal<P>::sample_value_impl(SizeType i) const {
+    return _samples.at(i).value;
+}
+
+template<class P>
+typename BasicSTLSampledSignal<P>::ObservationType
+    BasicSTLSampledSignal<P>::observe_impl(const EffectiveScalarMultivariateFunction& f, SizeType i) const {
+    if (const auto* pr = std::get_if<MultiplePrecision>(&this->precision())) {
+        const auto& values = std::get<STLMPState<P>>(_samples.at(i).value);
+        return stl_observation_range(f, values, *pr);
+    }
+    return SampledSignalInterface<P>::observe_impl(f, i);
 }
 
 template<class P>
@@ -445,6 +530,7 @@ void BasicSTLSampledSignal<P>::append_box(const Rational& t, const FloatDPExactB
 
 template<class P>
 void BasicSTLSampledSignal<P>::append(const Rational& t, const Vector<ScalarType>& values) {
+    stl_require_dp(this->precision());
     if (values.size() != this->dimension()) {
         throw std::invalid_argument("STL sample dimension mismatch");
     }
@@ -474,7 +560,8 @@ Rational BasicSTLSampledSignal<P>::time(SizeType i) const { return _samples.at(i
 
 template<class P>
 typename BasicSTLSampledSignal<P>::ValueType BasicSTLSampledSignal<P>::value(SizeType i) const {
-    return _samples.at(i).value;
+    stl_require_dp(this->precision());
+    return std::get<ValueType>(_samples.at(i).value);
 }
 
 template class SampledSignalInterface<ApproximateTag>;

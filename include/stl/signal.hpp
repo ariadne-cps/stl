@@ -60,6 +60,17 @@ struct STLSignalTraits<ValidatedTag> : STLNumericTraits<ValidatedTag> {
     using ValueType = ValidatedEuclideanCompactSet;
 };
 
+/** @brief Native sampled state: existing DP geometry or a numerical MP state enclosure.
+ *  @details The MP vector stores a point for ApproximateTag and an interval box
+ *  for ValidatedTag. Correlated producers may instead override the observation
+ *  oracle without exposing a numerical state box. No DP projection is required.
+ */
+template<class P>
+using STLMPState = Vector<typename STLNumericTraits<P, FloatMP>::ScalarType>;
+
+template<class P>
+using STLSampleValue = std::variant<typename STLSignalTraits<P>::ValueType, STLMPState<P>>;
+
 /** @brief Enclose a scalar observation on an abstract compact set using its bounding box. */
 FloatDPBounds stl_observation_range(const EffectiveScalarMultivariateFunction&, const ValidatedEuclideanCompactSet&);
 
@@ -97,9 +108,15 @@ class SampledSignalInterface : public STLSignalPrecision {
     using ValueType = typename STLSignalTraits<P>::ValueType;
     using ScalarType = typename STLSignalTraits<P>::ScalarType;
     using ObservationType = STLObservation<P>;
+    using SampleValueType = STLSampleValue<P>;
 
   protected:
     explicit SampledSignalInterface(STLPrecision precision = dp) : STLSignalPrecision(precision) {}
+    /** @brief Native state provider; existing DP producers retain their geometry. */
+    virtual SampleValueType sample_value_impl(SizeType i) const {
+        stl_require_dp(precision());
+        return SampleValueType(std::in_place_type<ValueType>, value(i));
+    }
     /** @brief Native observation provider; default forwards only to a DP oracle. */
     virtual ObservationType observe_impl(const EffectiveScalarMultivariateFunction& f, SizeType i) const {
         stl_require_dp(precision());
@@ -110,6 +127,13 @@ class SampledSignalInterface : public STLSignalPrecision {
     virtual ~SampledSignalInterface() = default;
     /** @brief Observe without choosing or converting the producer's precision. */
     ObservationType observe(const EffectiveScalarMultivariateFunction&, SizeType) const;
+    /** @brief Enclose the observation at all sample times in a closed window,
+     *  without claiming anything about intervening states.
+     */
+    ObservationType observe(const EffectiveScalarMultivariateFunction&, const RationalInterval&) const
+        requires Same<P, ValidatedTag>;
+    /** @brief Optional native state access; an observation-only producer may reject it. */
+    SampleValueType sample_value(SizeType) const;
     /** @brief Ordered observed state variables. */
     virtual const RealSpace& space() const = 0;
     /** @brief Number of samples. */
@@ -349,26 +373,39 @@ using ContinuousTimeSignal = std::shared_ptr<const ContinuousTimeSignalInterface
 
 /** @brief Concrete irregularly sampled signal, indexed by computational paradigm.
  *
- * The stored values are points for ApproximateTag and abstract compact sets
- * for ValidatedTag. Numerical vector overloads are convenience adapters only.
+ * DP states retain their existing point or compact-set representation; MP
+ * states retain their numerical point or interval vector without conversion.
+ * The precision is fixed when the independent trace is constructed.
  */
 template<class P>
 class BasicSTLSampledSignal : public SampledSignalInterface<P> {
     struct Sample {
         Rational time;
-        typename STLSignalTraits<P>::ValueType value;
+        STLSampleValue<P> value;
     };
 
     RealSpace _space;
     std::vector<Sample> _samples;
 
+    void check_append_time(const Rational&) const;
     void append_value(const Rational&, const typename STLSignalTraits<P>::ValueType&);
+
+  protected:
+    using SampleValueType = STLSampleValue<P>;
+    using ObservationType = STLObservation<P>;
+    SampleValueType sample_value_impl(SizeType i) const override;
+    ObservationType observe_impl(const EffectiveScalarMultivariateFunction&, SizeType) const override;
 
   public:
     using ValueType = typename STLSignalTraits<P>::ValueType;
     using ScalarType = typename STLSignalTraits<P>::ScalarType;
-    /** @brief Construct an empty finite signal on an ordered space. */
+    /** @brief Construct an empty finite DP signal on an ordered space. */
     explicit BasicSTLSampledSignal(const RealSpace& space) : _space(space) {}
+    /** @brief Construct an independent empty trace at its producer's precision. */
+    BasicSTLSampledSignal(const RealSpace& space, STLPrecision precision)
+        : SampledSignalInterface<P>(precision), _space(space) {}
+    /** @brief Append an MP state, requiring the declared bit count and finite coordinates. */
+    void append_native(const Rational&, const STLMPState<P>&);
     /** @brief Append an approximate point (ApproximateTag only). */
     void append_point(const Rational&, const FloatDPApproximationPoint&)
         requires Same<P, ApproximateTag>;
@@ -386,7 +423,7 @@ class BasicSTLSampledSignal : public SampledSignalInterface<P> {
     SizeType size() const override;
     /** @brief Exact timestamp at index i. */
     Rational time(SizeType i) const override;
-    /** @brief Stored point or compact set at index i. */
+    /** @brief Legacy DP state access; use sample_value for MP. */
     ValueType value(SizeType i) const override;
 };
 
