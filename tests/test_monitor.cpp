@@ -481,6 +481,85 @@ class Fixture : public Ariadne::Testing::ContextFixture {
         ARIADNE_TESTING_PROVE(definitely(satisfies(strict, m, 0)));
     }
 
+    void test_mp_standard_robustness() {
+        const RealVariable x("x");
+        const RealSpace space({x});
+        Rational delta(1);
+        for (SizeType i = 0; i < 80u; ++i) {
+            delta = delta / Rational(2);
+        }
+        const Rational above = Rational(1) + delta;
+        const Rational below = Rational(1) - delta;
+        const auto positive = predicate(RealExpression(x) > 1);
+        for (const auto pr: {MultiplePrecision(128u), MultiplePrecision(256u)}) {
+            const FloatMP eps(delta, pr);
+            ApproximateSTLSampledSignal a(space, pr);
+            ValidatedSTLSampledSignal v(space, pr);
+            a.append_native(Rational(0), STLMPState<ApproximateTag>{FloatMPApproximation(above, pr)});
+            a.append_native(Rational(1), STLMPState<ApproximateTag>{FloatMPApproximation(below, pr)});
+            v.append_native(Rational(0), STLMPState<ValidatedTag>{FloatMPBounds(above, above, pr)});
+            v.append_native(Rational(1), STLMPState<ValidatedTag>{FloatMPBounds(below, below, pr)});
+            const auto approximate = [&](const STLFormula& formula) {
+                const auto margin = std::get<FloatMPApproximation>(standard_robustness(formula, a, 0));
+                ARIADNE_TESTING_PROVE(margin.precision() == pr);
+                return margin;
+            };
+            const auto validated = [&](const STLFormula& formula) {
+                const auto margin = std::get<FloatMPBounds>(standard_robustness(formula, v, 0));
+                ARIADNE_TESTING_PROVE(margin.precision() == pr);
+                return margin;
+            };
+            const auto check = [&](const STLFormula& formula, const FloatMP& expected) {
+                const auto am = approximate(formula);
+                const auto vm = validated(formula);
+                ARIADNE_TESTING_PROVE(am.raw() == expected);
+                ARIADNE_TESTING_PROVE(vm.lower_raw() == expected && vm.upper_raw() == expected);
+            };
+            check(positive, eps);
+            check(!positive, -eps);
+            check(F(positive, {0, 1}), eps);
+            check(G(positive, {0, 1}), -eps);
+            check(U(positive, positive, {0, 1}), eps);
+            check(R(!positive, !positive, {0, 1}), -eps);
+            check(positive && !positive, -eps);
+            check(positive || !positive, eps);
+            check(truth(), FloatMP::inf(pr));
+            check(falsity(), -FloatMP::inf(pr));
+            const auto partial = validated(G(positive, {0, 2}));
+            ARIADNE_TESTING_PROVE(partial.lower_raw() == -FloatMP::inf(pr) && partial.upper_raw() == -eps);
+            const auto eventual = validated(F(positive, {0, 2}));
+            ARIADNE_TESTING_PROVE(eventual.lower_raw() == eps && eventual.upper_raw() == FloatMP::inf(pr));
+            const auto unknown = validated(F(positive, {2, 3}));
+            ARIADNE_TESTING_PROVE(unknown.lower_raw() == -FloatMP::inf(pr) && unknown.upper_raw() == FloatMP::inf(pr));
+            const auto at = standard_robustness_trace(positive, a);
+            const auto vt = standard_robustness_trace(positive, v);
+            const auto& av = std::get<std::vector<FloatMPApproximation>>(at.values());
+            const auto& vv = std::get<std::vector<FloatMPBounds>>(vt.values());
+            ARIADNE_TESTING_PROVE(std::get<MultiplePrecision>(at.precision()) == pr);
+            ARIADNE_TESTING_PROVE(std::get<MultiplePrecision>(vt.precision()) == pr);
+            ARIADNE_TESTING_PROVE(av.size() == 2u && vv.size() == 2u);
+            ARIADNE_TESTING_PROVE(av.at(0).raw() == eps && av.at(1).raw() == -eps);
+            ARIADNE_TESTING_PROVE(vv.at(0).lower_raw() == eps && vv.at(1).upper_raw() == -eps);
+            const ValidatedSTLSampledSignal empty(space, pr);
+            const auto empty_trace = standard_robustness_trace(positive, empty);
+            ARIADNE_TESTING_PROVE(std::get<MultiplePrecision>(empty_trace.precision()) == pr);
+            ARIADNE_TESTING_PROVE(std::get<std::vector<FloatMPBounds>>(empty_trace.values()).empty());
+            ARIADNE_TESTING_EXPECT_THROWS(std::invalid_argument, (void)robustness(positive, v, 0));
+            ARIADNE_TESTING_EXPECT_THROWS(std::invalid_argument, (void)robustness_trace(positive, v));
+        }
+        const MultiplePrecision p53(53u);
+        ValidatedSTLSampledSignal m(space, p53);
+        m.append_native(Rational(0), STLMPState<ValidatedTag>{FloatMPBounds(2, 3, p53)});
+        const auto mp_margin = std::get<FloatMPBounds>(standard_robustness(positive, m, 0));
+        ARIADNE_TESTING_PROVE(mp_margin.precision() == p53);
+        ARIADNE_TESTING_PROVE(mp_margin.lower_raw() == FloatMP(1, p53) && mp_margin.upper_raw() == FloatMP(2, p53));
+        ValidatedSTLSampledSignal d(space);
+        d.append(Rational(0), {FloatDPBounds(above, above, dp)});
+        const auto dp_margin = std::get<FloatDPBounds>(standard_robustness(positive, d, 0));
+        ARIADNE_TESTING_PROVE(dp_margin.lower_raw() <= 0 && dp_margin.upper_raw() > 0);
+        ARIADNE_TESTING_EXPECT_SAME(dp_margin, robustness(positive, d, 0));
+    }
+
     void test_observation_errors() {
         const RealVariable x("x");
         const RealSpace space({x});
@@ -525,6 +604,7 @@ int main(int argc, char** argv) {
     ARIADNE_TESTING_ADD_TEST(Fixture, test_validated);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_partial_validated_horizon);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_mp_qualitative);
+    ARIADNE_TESTING_ADD_TEST(Fixture, test_mp_standard_robustness);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_observation_errors);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_nonfinite_gradients);
     return ARIADNE_TESTING_RUN_TESTS_WITH_ARGS(argc, argv);

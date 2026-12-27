@@ -197,9 +197,11 @@ class Fixture : public Ariadne::Testing::ContextFixture {
         ARIADNE_TESTING_PROVE(bounds.lower_raw() == FloatMP(state, p128));
         ARIADNE_TESTING_PROVE(bounds.upper_raw() == FloatMP(state, p128));
         ARIADNE_TESTING_EXPECT_THROWS(std::out_of_range, (void)signal.observe(f, 1u));
-        // Qualitative monitoring inherits the oracle precision without
-        // requiring a DP state. Quantitative legacy APIs still reject MP.
+        // Both common monitoring paths inherit the oracle precision.
         ARIADNE_TESTING_PROVE(definitely(satisfies(formula, signal, Rational(0))));
+        const auto margin = std::get<FloatMPBounds>(standard_robustness(formula, signal, Rational(0)));
+        ARIADNE_TESTING_PROVE(margin.precision() == p128);
+        ARIADNE_TESTING_PROVE(margin.lower_raw() == FloatMP(state, p128) && margin.upper_raw() == FloatMP(state, p128));
         ARIADNE_TESTING_EXPECT_THROWS(std::invalid_argument, (void)robustness(formula, signal, Rational(0)));
 
         const NativeObservationOracle wrong_bits(sp, p256, evidence);
@@ -321,6 +323,12 @@ class Fixture : public Ariadne::Testing::ContextFixture {
             const auto positive = predicate(RealExpression(x) > 1);
             ARIADNE_TESTING_PROVE(satisfies(G(positive, {0, 2}), ap, Rational(2)));
             ARIADNE_TESTING_PROVE(definitely(satisfies(G(positive, {0, 2}), va, Rational(2))));
+            const auto discrete_margin = std::get<FloatMPBounds>(standard_robustness(G(positive, {0, 2}), va, Rational(2)));
+            ARIADNE_TESTING_PROVE(discrete_margin.precision() == pr);
+            ARIADNE_TESTING_PROVE(discrete_margin.lower_raw() == FloatMP(Rational(2) * delta, pr));
+            ARIADNE_TESTING_PROVE(discrete_margin.upper_raw() == discrete_margin.lower_raw());
+            const auto discrete_approx = std::get<FloatMPApproximation>(standard_robustness(F(positive, {0, 2}), ap, Rational(2)));
+            ARIADNE_TESTING_PROVE(discrete_approx.raw() == FloatMP(Rational(4) * delta, pr));
             const auto partial_evidence = satisfies(G(positive, {0, 3}), va, Rational(2));
             ARIADNE_TESTING_PROVE(!definitely(partial_evidence) && possibly(partial_evidence));
             ARIADNE_TESTING_EXPECT_THROWS(std::out_of_range, (void)validated.state_at(Integer(1)));
@@ -418,6 +426,14 @@ class Fixture : public Ariadne::Testing::ContextFixture {
             ARIADNE_TESTING_PROVE(satisfies(G(positive, {0, 2}), ap, Rational(0), grid));
             ARIADNE_TESTING_PROVE(definitely(satisfies(G(positive, {0, 2}), va, Rational(0), grid)));
             ARIADNE_TESTING_PROVE(definitely(satisfies(G(positive, {0, 1}), va, RationalInterval(Rational(0), Rational(1)), grid)));
+            const auto continuous_margin = std::get<FloatMPBounds>(standard_robustness(G(positive, {0, 2}), va, Rational(0), grid));
+            ARIADNE_TESTING_PROVE(continuous_margin.precision() == pr);
+            ARIADNE_TESTING_PROVE(continuous_margin.lower_raw() == FloatMP(delta, pr) && continuous_margin.upper_raw() == FloatMP(delta, pr));
+            const auto continuous_approx = std::get<FloatMPApproximation>(standard_robustness(F(positive, {0, 2}), ap, Rational(0), grid));
+            ARIADNE_TESTING_PROVE(continuous_approx.raw() == FloatMP(Rational(3) * delta, pr));
+            const auto window_margin = std::get<FloatMPBounds>(standard_robustness(G(positive, {0, 1}), va, RationalInterval(Rational(0), Rational(1)), grid));
+            ARIADNE_TESTING_PROVE(window_margin.lower_raw() <= FloatMP(delta, pr) && window_margin.upper_raw() >= FloatMP(Rational(2) * delta, pr));
+            ARIADNE_TESTING_PROVE(window_margin.precision() == pr);
             const auto partial_evidence = satisfies(G(positive, {0, 3}), va, Rational(0), grid);
             ARIADNE_TESTING_PROVE(!definitely(partial_evidence) && possibly(partial_evidence));
             ARIADNE_TESTING_EXPECT_THROWS(std::invalid_argument, (void)va.evaluate(t));

@@ -95,6 +95,59 @@ ValidatedKleenean satisfies(const STLFormula&, const ContinuousTimeSignalInterfa
 FloatDPBounds robustness(const STLFormula&, const ContinuousTimeSignalInterface<ValidatedTag>&, const RationalInterval&,
                          const STLContinuousMonitorOptions& = STLContinuousMonitorOptions());
 
+/** @brief Quantitative trace result with one native arithmetic representation.
+ *  @details The precision descriptor is retained even for an empty result.
+ *  Both the vector alternative and all actual MP bit counts must agree with it.
+ */
+template<class P>
+class STLRobustnessTrace {
+  public:
+    using Values = std::variant<std::vector<typename STLNumericTraits<P, FloatDP>::ScalarType>,
+                                std::vector<typename STLNumericTraits<P, FloatMP>::ScalarType>>;
+
+  private:
+    STLPrecision _precision;
+    Values _values;
+
+  public:
+    STLRobustnessTrace(STLPrecision precision, Values values)
+        : _precision(precision), _values(std::move(values)) {
+        std::visit([&](const auto& data) {
+            using X = typename std::decay_t<decltype(data)>::value_type;
+            using PR = typename X::PrecisionType;
+            const auto* pr = std::get_if<PR>(&_precision);
+            if (!pr) {
+                throw std::invalid_argument("STL robustness trace precision mismatch");
+            }
+            for (const auto& value: data) {
+                stl_require_precision(value, *pr);
+            }
+        }, _values);
+    }
+    const STLPrecision& precision() const & { return _precision; }
+    STLPrecision precision() && { return _precision; }
+    const Values& values() const & { return _values; }
+    Values values() && { return std::move(_values); }
+};
+
+/** @brief Standard robustness retaining the sampled trace's original arithmetic. */
+STLObservation<ApproximateTag> standard_robustness(const STLFormula&, const SampledSignalInterface<ApproximateTag>&, const Rational&);
+/** @brief Standard validated robustness at the sampled trace's precision. */
+STLObservation<ValidatedTag> standard_robustness(const STLFormula&, const SampledSignalInterface<ValidatedTag>&, const Rational&);
+/** @brief Standard approximate continuous robustness on the relative-time grid. */
+STLObservation<ApproximateTag> standard_robustness(const STLFormula&, const ContinuousTimeSignalInterface<ApproximateTag>&, const Rational&,
+                                                  const STLContinuousMonitorOptions& = STLContinuousMonitorOptions());
+/** @brief Standard validated continuous robustness including interior time cells. */
+STLObservation<ValidatedTag> standard_robustness(const STLFormula&, const ContinuousTimeSignalInterface<ValidatedTag>&, const Rational&,
+                                                 const STLContinuousMonitorOptions& = STLContinuousMonitorOptions());
+/** @brief Uniform standard robustness over all start times and admissible trajectories. */
+STLObservation<ValidatedTag> standard_robustness(const STLFormula&, const ContinuousTimeSignalInterface<ValidatedTag>&, const RationalInterval&,
+                                                 const STLContinuousMonitorOptions& = STLContinuousMonitorOptions());
+/** @brief Standard approximate robustness at every sample with sufficient future horizon. */
+STLRobustnessTrace<ApproximateTag> standard_robustness_trace(const STLFormula&, const SampledSignalInterface<ApproximateTag>&);
+/** @brief Standard validated robustness at every sample with sufficient future horizon. */
+STLRobustnessTrace<ValidatedTag> standard_robustness_trace(const STLFormula&, const SampledSignalInterface<ValidatedTag>&);
+
 /** @brief Work limits for quantified monitoring of a physical signal family.
  *  @details The witness budget is shared across initial and refined
  *  candidates. Depth zero checks only the initial candidates.
