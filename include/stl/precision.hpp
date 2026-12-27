@@ -29,10 +29,22 @@
 #define ARIADNE_STL_PRECISION_HPP
 
 #include <stdexcept>
+#include <type_traits>
+#include <variant>
 
 #include "numeric/numeric.hpp"
 
 namespace Ariadne {
+
+/** @brief Runtime arithmetic selection, retaining the actual MP bit count. */
+using STLPrecision = std::variant<DoublePrecision, MultiplePrecision>;
+
+/** @brief Reject use of a legacy DP-only interface for an MP computation. */
+inline void stl_require_dp(const STLPrecision& precision) {
+    if (!std::holds_alternative<DoublePrecision>(precision)) {
+        throw std::invalid_argument("STL operation requires the DP compatibility interface");
+    }
+}
 
 /** @brief Numerical types selected independently by paradigm and floating type. */
 template<class P, class F = FloatDP>
@@ -64,6 +76,40 @@ void stl_require_precision(const X& value, typename X::PrecisionType precision) 
         throw std::invalid_argument("STL numerical precision mismatch");
     }
 }
+
+/** @brief Native scalar observation with the concrete evidence retained by value.
+ *  @details The paradigm is public; the floating type is selected at runtime.
+ *  Extraction with std::get never rounds or changes the stored evidence.
+ */
+template<class P>
+using STLObservation = std::variant<typename STLNumericTraits<P, FloatDP>::ScalarType,
+                                    typename STLNumericTraits<P, FloatMP>::ScalarType>;
+
+/** @brief Check both the floating type and actual precision of a native observation. */
+template<class... X>
+void stl_require_observation_precision(const std::variant<X...>& observation, const STLPrecision& precision) {
+    std::visit([&](const auto& value) {
+        using PR = typename std::decay_t<decltype(value)>::PrecisionType;
+        const auto* expected = std::get_if<PR>(&precision);
+        if (!expected) {
+            throw std::invalid_argument("STL numerical precision mismatch");
+        }
+        stl_require_precision(value, *expected);
+    }, observation);
+}
+
+/** @brief Shared precision metadata for the public signal interfaces. */
+class STLSignalPrecision {
+    STLPrecision _precision;
+
+  protected:
+    explicit STLSignalPrecision(STLPrecision precision = dp) : _precision(precision) {}
+
+  public:
+    using PrecisionType = STLPrecision;
+    /** @brief Arithmetic of this signal, even before any observations exist. */
+    const STLPrecision& precision() const { return _precision; }
+};
 
 } // namespace Ariadne
 

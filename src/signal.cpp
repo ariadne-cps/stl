@@ -149,15 +149,30 @@ FloatDPBounds stl_observation_range(const EffectiveScalarMultivariateFunction& f
 }
 
 template<class P>
+typename SampledSignalInterface<P>::ObservationType
+    SampledSignalInterface<P>::observe(const EffectiveScalarMultivariateFunction& f, SizeType i) const {
+    if (i >= size()) {
+        throw std::out_of_range("STL sample index outside signal domain");
+    }
+    if (f.argument_size() != dimension()) {
+        throw std::invalid_argument("STL observation dimension mismatch");
+    }
+    auto result = observe_impl(f, i);
+    stl_require_observation_precision(result, precision());
+    return result;
+}
+
+template<class P>
 typename STLSignalTraits<P>::ScalarType
     SampledSignalInterface<P>::evaluate_range(const EffectiveScalarMultivariateFunction& f, SizeType i) const {
+    stl_require_dp(precision());
     if (i >= size()) {
         throw std::out_of_range("STL sample index outside signal domain");
     }
     if constexpr (Same<P, ApproximateTag>) {
         const auto point = value(i);
         check_point(point, dimension());
-        return stl_observation_range(f, point.vector(), this->precision());
+        return stl_observation_range(f, point.vector(), dp);
     } else {
         const auto set = value(i);
         if (set.dimension() != dimension()) {
@@ -172,6 +187,7 @@ typename STLSignalTraits<P>::ValueType
     SampledSignalInterface<P>::range(const RationalInterval& time) const
     requires Same<P, ValidatedTag>
 {
+    stl_require_dp(precision());
     const auto [first, last] = sample_window(*this, time);
     const auto initial = value(first);
     if (initial.dimension() != dimension()) {
@@ -209,6 +225,7 @@ typename STLSignalTraits<P>::ScalarType
     SampledSignalInterface<P>::evaluate_range(const EffectiveScalarMultivariateFunction& f, const RationalInterval& time) const
     requires Same<P, ValidatedTag>
 {
+    stl_require_dp(precision());
     const auto [first, last] = sample_window(*this, time);
     const auto checked = [&](SizeType i) {
         const auto result = evaluate_range(f, i);
@@ -278,16 +295,53 @@ typename DiscreteTimeSignalInterface<P>::ValueType DiscreteTimeSignalInterface<P
     return evaluate(step(i));
 }
 
+ContinuousTimeSignalInterface<ApproximateTag>::ObservationType
+    ContinuousTimeSignalInterface<ApproximateTag>::observe(const EffectiveScalarMultivariateFunction& f, const Rational& t) const {
+    check_time(domain(), t);
+    if (f.argument_size() != space().dimension()) {
+        throw std::invalid_argument("STL observation dimension mismatch");
+    }
+    auto result = observe_impl(f, t);
+    stl_require_observation_precision(result, precision());
+    return result;
+}
+
+ContinuousTimeSignalInterface<ValidatedTag>::ObservationType
+    ContinuousTimeSignalInterface<ValidatedTag>::observe(const EffectiveScalarMultivariateFunction& f, const Rational& t) const {
+    check_time(domain(), t);
+    if (f.argument_size() != space().dimension()) {
+        throw std::invalid_argument("STL observation dimension mismatch");
+    }
+    auto result = observe_impl(f, t);
+    stl_require_observation_precision(result, precision());
+    return result;
+}
+
+ContinuousTimeSignalInterface<ValidatedTag>::ObservationType
+    ContinuousTimeSignalInterface<ValidatedTag>::observe(const EffectiveScalarMultivariateFunction& f, const RationalInterval& time) const {
+    check_domain(time);
+    check_time(domain(), time.lower_bound());
+    check_time(domain(), time.upper_bound());
+    if (f.argument_size() != space().dimension()) {
+        throw std::invalid_argument("STL observation dimension mismatch");
+    }
+    auto result = observe_impl(f, time);
+    stl_require_observation_precision(result, precision());
+    return result;
+}
+
 FloatDPApproximation ContinuousTimeSignalInterface<ApproximateTag>::evaluate_range(
     const EffectiveScalarMultivariateFunction& f, const Rational& t) const {
+    stl_require_dp(precision());
     check_time(domain(), t);
     const auto point = evaluate(t);
     check_point(point, space().dimension());
-    return stl_observation_range(f, point.vector(), precision());
+    return stl_observation_range(f, point.vector(), dp);
 }
 
 FloatDPBounds ContinuousTimeSignalInterface<ValidatedTag>::evaluate_range(
     const EffectiveScalarMultivariateFunction& f, const Rational& t) const {
+    stl_require_dp(precision());
     check_time(domain(), t);
     const auto set = evaluate(t);
     if (set.dimension() != space().dimension()) {
@@ -297,6 +351,7 @@ FloatDPBounds ContinuousTimeSignalInterface<ValidatedTag>::evaluate_range(
 }
 FloatDPBounds ContinuousTimeSignalInterface<ValidatedTag>::evaluate_range(
     const EffectiveScalarMultivariateFunction& f, const RationalInterval& time) const {
+    stl_require_dp(precision());
     const auto d = domain();
     if (time.lower_bound() > time.upper_bound()) {
         throw std::invalid_argument("Empty STL time interval");

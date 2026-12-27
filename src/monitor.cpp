@@ -484,7 +484,9 @@ class TimeDomain {
     Rational _step;
 
   public:
-    TimeDomain(const Signal& signal, const Rational& step) : _signal(signal), _step(step) {}
+    TimeDomain(const Signal& signal, const Rational& step) : _signal(signal), _step(step) {
+        stl_require_dp(signal.precision());
+    }
     const RealSpace& space() const { return _signal.space(); }
 
     bool check_query(const STLFormula& f, const TimeWindow& t, bool allow_partial = false) const {

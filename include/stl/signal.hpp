@@ -91,16 +91,25 @@ ValidatedEuclideanCompactSet stl_compact_set(const FloatDPExactBox&);
  * Validated values enclose all admissible trajectories at the queried instant.
  */
 template<class P>
-class SampledSignalInterface {
+class SampledSignalInterface : public STLSignalPrecision {
   public:
     using Paradigm = P;
     using ValueType = typename STLSignalTraits<P>::ValueType;
     using ScalarType = typename STLSignalTraits<P>::ScalarType;
-    using PrecisionType = typename STLSignalTraits<P>::PrecisionType;
+    using ObservationType = STLObservation<P>;
 
+  protected:
+    explicit SampledSignalInterface(STLPrecision precision = dp) : STLSignalPrecision(precision) {}
+    /** @brief Native observation provider; default forwards only to a DP oracle. */
+    virtual ObservationType observe_impl(const EffectiveScalarMultivariateFunction& f, SizeType i) const {
+        stl_require_dp(precision());
+        return evaluate_range(f, i);
+    }
+
+  public:
     virtual ~SampledSignalInterface() = default;
-    /** @brief Numerical precision, including for an empty signal. */
-    PrecisionType precision() const { return dp; }
+    /** @brief Observe without choosing or converting the producer's precision. */
+    ObservationType observe(const EffectiveScalarMultivariateFunction&, SizeType) const;
     /** @brief Ordered observed state variables. */
     virtual const RealSpace& space() const = 0;
     /** @brief Number of samples. */
@@ -143,6 +152,9 @@ class SampledSignalInterface {
  */
 template<class P>
 class DiscreteTimeSignalInterface : public SampledSignalInterface<P> {
+  protected:
+    explicit DiscreteTimeSignalInterface(STLPrecision precision = dp) : SampledSignalInterface<P>(precision) {}
+
   public:
     using ValueType = typename STLSignalTraits<P>::ValueType;
     /** @brief First step of the finite domain (undefined if empty). */
@@ -163,15 +175,25 @@ class ContinuousTimeSignalInterface;
 
 /** @brief Approximate function of physical time; no enclosure claim. */
 template<>
-class ContinuousTimeSignalInterface<ApproximateTag> {
+class ContinuousTimeSignalInterface<ApproximateTag> : public STLSignalPrecision {
   public:
     using Paradigm = ApproximateTag;
     using ValueType = STLSignalTraits<ApproximateTag>::ValueType;
     using ScalarType = STLSignalTraits<ApproximateTag>::ScalarType;
-    using PrecisionType = STLSignalTraits<ApproximateTag>::PrecisionType;
+    using ObservationType = STLObservation<ApproximateTag>;
+
+  protected:
+    explicit ContinuousTimeSignalInterface(STLPrecision precision = dp) : STLSignalPrecision(precision) {}
+    /** @brief Native observation provider; default forwards only to a DP oracle. */
+    virtual ObservationType observe_impl(const EffectiveScalarMultivariateFunction& f, const Rational& t) const {
+        stl_require_dp(precision());
+        return evaluate_range(f, t);
+    }
+
+  public:
     virtual ~ContinuousTimeSignalInterface() = default;
-    /** @brief Numerical precision of the signal. */
-    PrecisionType precision() const { return dp; }
+    /** @brief Observe at an exact physical time without changing precision. */
+    ObservationType observe(const EffectiveScalarMultivariateFunction&, const Rational&) const;
     /** @brief Ordered observed state variables. */
     virtual const RealSpace& space() const = 0;
     /** @brief Finite closed physical-time domain. */
@@ -190,15 +212,31 @@ class ContinuousTimeSignalInterface<ApproximateTag> {
  * alone never proves existence of a single witnessing trajectory.
  */
 template<>
-class ContinuousTimeSignalInterface<ValidatedTag> {
+class ContinuousTimeSignalInterface<ValidatedTag> : public STLSignalPrecision {
   public:
     using Paradigm = ValidatedTag;
     using ValueType = STLSignalTraits<ValidatedTag>::ValueType;
     using ScalarType = STLSignalTraits<ValidatedTag>::ScalarType;
-    using PrecisionType = STLSignalTraits<ValidatedTag>::PrecisionType;
+    using ObservationType = STLObservation<ValidatedTag>;
+
+  protected:
+    explicit ContinuousTimeSignalInterface(STLPrecision precision = dp) : STLSignalPrecision(precision) {}
+    /** @brief Native observation provider; default forwards only to a DP oracle. */
+    virtual ObservationType observe_impl(const EffectiveScalarMultivariateFunction& f, const Rational& t) const {
+        stl_require_dp(precision());
+        return evaluate_range(f, t);
+    }
+    virtual ObservationType observe_impl(const EffectiveScalarMultivariateFunction& f, const RationalInterval& time) const {
+        stl_require_dp(precision());
+        return evaluate_range(f, time);
+    }
+
+  public:
     virtual ~ContinuousTimeSignalInterface() = default;
-    /** @brief Numerical precision of the signal. */
-    PrecisionType precision() const { return dp; }
+    /** @brief Observe at an exact physical time without changing precision. */
+    ObservationType observe(const EffectiveScalarMultivariateFunction&, const Rational&) const;
+    /** @brief Enclose the observation uniformly over the entire interval. */
+    ObservationType observe(const EffectiveScalarMultivariateFunction&, const RationalInterval&) const;
     /** @brief Ordered observed state variables. */
     virtual const RealSpace& space() const = 0;
     /** @brief Finite closed physical-time domain. */

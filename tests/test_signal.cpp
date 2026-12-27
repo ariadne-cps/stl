@@ -73,6 +73,28 @@ class ContinuousSetOracle final : public ContinuousTimeSignalInterface<Validated
     ValueType range(const RationalInterval&) const override { return _value; }
 };
 
+// Exercise the public precision-neutral interface independently of the
+// forthcoming MP storage and monitor implementation.
+class NativeObservationOracle final : public SampledSignalInterface<ValidatedTag> {
+    RealSpace _space;
+    ObservationType _observation;
+
+  protected:
+    ObservationType observe_impl(const EffectiveScalarMultivariateFunction&, SizeType) const override {
+        return _observation;
+    }
+
+  public:
+    NativeObservationOracle(const RealSpace& space, STLPrecision precision, const ObservationType& observation)
+        : SampledSignalInterface<ValidatedTag>(precision), _space(space), _observation(observation) {}
+    const RealSpace& space() const override { return _space; }
+    SizeType size() const override { return 1; }
+    Rational time(SizeType) const override { return Rational(0); }
+    ValueType value(SizeType) const override {
+        throw std::logic_error("Native oracle does not provide a legacy DP set");
+    }
+};
+
 class ReportedDimensionSet final : public ValidatedEuclideanCompactSetInterface {
     ValidatedEuclideanCompactSet _set;
     DimensionType _dimension;
@@ -98,7 +120,7 @@ class Fixture : public Ariadne::Testing::ContextFixture {
         RealSpace sp({x});
         const auto f = make_function(sp, RealExpression(x) - 1);
         const STLSampledSignal empty(sp);
-        ARIADNE_TESTING_PROVE(empty.precision() == dp);
+        ARIADNE_TESTING_PROVE(std::holds_alternative<DoublePrecision>(empty.precision()));
 
         Rational delta(1);
         for (SizeType i = 0; i < 80u; ++i) {
@@ -127,6 +149,41 @@ class Fixture : public Ariadne::Testing::ContextFixture {
         const Vector<V> values{V(state, state, p128)};
         ARIADNE_TESTING_EXPECT_THROWS(std::invalid_argument, (void)stl_observation_range(f, values, p256));
         ARIADNE_TESTING_EXPECT_THROWS(std::invalid_argument, stl_require_precision(A(state, p128), p256));
+    }
+
+    void test_erased_observation() {
+        RealVariable x("x");
+        RealSpace sp({x});
+        const auto f = make_function(sp, RealExpression(x));
+        const auto formula = predicate(RealExpression(x) > 0);
+        const MultiplePrecision p128(128u), p256(256u);
+        Rational delta(1);
+        for (SizeType i = 0; i < 80u; ++i) {
+            delta = delta / Rational(2);
+        }
+        const Rational state = Rational(1) + delta;
+        const FloatMPBounds evidence(state, state, p128);
+        const NativeObservationOracle native(sp, p128, evidence);
+        const SampledSignalInterface<ValidatedTag>& signal = native;
+        ARIADNE_TESTING_PROVE(std::get<MultiplePrecision>(signal.precision()) == p128);
+        const auto observed = signal.observe(f, 0u);
+        const auto& bounds = std::get<FloatMPBounds>(observed);
+        ARIADNE_TESTING_PROVE(bounds.precision() == p128);
+        ARIADNE_TESTING_PROVE(bounds.lower_raw() == FloatMP(state, p128));
+        ARIADNE_TESTING_PROVE(bounds.upper_raw() == FloatMP(state, p128));
+        ARIADNE_TESTING_EXPECT_THROWS(std::out_of_range, (void)signal.observe(f, 1u));
+        // Until S3, a DP-only monitor must fail closed on MP, not round.
+        ARIADNE_TESTING_EXPECT_THROWS(std::invalid_argument, (void)satisfies(formula, signal, Rational(0)));
+
+        const NativeObservationOracle wrong_bits(sp, p256, evidence);
+        const NativeObservationOracle wrong_type(sp, p128, FloatDPBounds(1, dp));
+        ARIADNE_TESTING_EXPECT_THROWS(std::invalid_argument, (void)wrong_bits.observe(f, 0u));
+        ARIADNE_TESTING_EXPECT_THROWS(std::invalid_argument, (void)wrong_type.observe(f, 0u));
+
+        ValidatedSTLSampledSignal legacy(sp);
+        legacy.append(Rational(0), {FloatDPBounds(1, 2, dp)});
+        const auto dp_observed = legacy.observe(f, 0u);
+        ARIADNE_TESTING_EXPECT_SAME(std::get<FloatDPBounds>(dp_observed), FloatDPBounds(1, 2, dp));
     }
 
     void test_times() {
@@ -512,6 +569,7 @@ class Fixture : public Ariadne::Testing::ContextFixture {
 int main(int argc, char** argv) {
     ARIADNE_TESTING_SUITE("test_signal");
     ARIADNE_TESTING_ADD_TEST(Fixture, test_numerical_precision);
+    ARIADNE_TESTING_ADD_TEST(Fixture, test_erased_observation);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_times);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_index_boundaries);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_dimensions);
