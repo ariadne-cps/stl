@@ -34,6 +34,8 @@ ctest --test-dir build --output-on-failure
 
 With a compatible Python development environment, the standalone build produces `pyariadne_stl`, composed with the underlying Symbolic bindings.
 
+Python monitoring inherits the precision of the supplied trace. Scalar `robustness` and `smooth_robustness_enclosure` return the corresponding concrete DP or MP scalar, without conversion. Quantitative traces and gradients are read-only sequence-like results with `precision()` (also for empty results), indexing, slicing, iteration and `len()`. Use `values()` or `list(result)` for a detached Python list; these replace the former plain-list return type.
+
 ## Tutorials
 
 Standalone C++ and Python tutorials are available in [tutorial/](tutorial/).

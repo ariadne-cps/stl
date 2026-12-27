@@ -168,3 +168,67 @@ def test_mp_producer_binding_smoke():
         pass
     else:
         raise AssertionError("MP producer accepted a DP callback result")
+
+
+
+def test_mp_quantitative_binding_smoke():
+    x = RealVariable("x")
+    space = RealSpace([x])
+    pr = MultiplePrecision(128)
+    atom = predicate(RealExpression(x) >= Real(0))
+    smooth = STLSmoothSemantics(1)
+    standard = STLStandardSemantics()
+    a = ApproximateSTLSampledSignal(space, pr)
+    v = ValidatedSTLSampledSignal(space, pr)
+    for t in (0, 1):
+        a.append(t, FloatMPApproximationVector([1], pr))
+        v.append(t, FloatMPBoundsVector([1], pr))
+    formula = F(atom, (0, 1))
+
+    for semantics in (standard, smooth):
+        ar = robustness(formula, a, 0, semantics)
+        vr = robustness(formula, v, 0, semantics)
+        assert isinstance(ar, FloatMPApproximation)
+        assert isinstance(vr, FloatMPBounds)
+        assert ar.precision().bits() == vr.precision().bits() == 128
+        assert ar.raw().get_d() >= 1
+        assert vr.lower().raw().get_d() >= 1
+
+    assert isinstance(robustness(atom, v, 0), FloatMPBounds)
+    trace = robustness_trace(atom, v)
+    assert trace.precision().bits() == 128
+    assert len(trace) == 2
+    assert isinstance(trace[-1], FloatMPBounds)
+    assert trace[0].precision().bits() == 128
+    assert len(trace[:1]) == 1
+    assert len(trace.values()) == len(list(trace)) == 2
+    empty = robustness_trace(atom, ValidatedSTLSampledSignal(space, pr), smooth)
+    assert len(empty) == 0 and empty.precision().bits() == 128
+
+    enclosure = smooth_robustness_enclosure(formula, v, 0, smooth)
+    assert isinstance(enclosure, FloatMPBounds)
+    assert enclosure.precision().bits() == 128
+    bounds_trace = smooth_robustness_enclosure_trace(formula, v, smooth)
+    assert len(bounds_trace) == 1 and bounds_trace.precision().bits() == 128
+
+    gradient = robustness_gradient(formula, v, 0, smooth)
+    assert gradient.precision().bits() == 128
+    assert len(gradient) == 2
+    delay, vector = gradient[0]
+    assert isinstance(vector, FloatMPBoundsVector)
+    assert vector[0].precision().bits() == 128
+    assert len(list(gradient)) == 2
+
+    box = FloatMPBoundsVector([1], pr)
+    continuous = ValidatedContinuousTimeSignal(space, (0, 2), lambda t: box,
+                                               lambda window: box, precision=pr)
+    grid = STLContinuousMonitorOptions(1)
+    assert isinstance(robustness(formula, continuous, (0, 1), standard, grid), FloatMPBounds)
+    assert isinstance(robustness(formula, continuous, 0, smooth, grid), FloatMPBounds)
+    assert smooth_robustness_enclosure(formula, continuous, (0, 1), smooth, grid).precision().bits() == 128
+    assert robustness_gradient(formula, continuous, (0, 1), smooth, grid).precision().bits() == 128
+
+    dp_signal = ValidatedSTLSampledSignal(space)
+    dp_signal.append(0, FloatDPBoundsVector([1], dp))
+    assert isinstance(robustness(atom, dp_signal, 0), FloatDPBounds)
+    assert isinstance(robustness_trace(atom, dp_signal)[0], FloatDPBounds)
