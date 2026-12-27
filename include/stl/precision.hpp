@@ -99,6 +99,15 @@ template<class P>
 using STLObservation = std::variant<typename STLNumericTraits<P, FloatDP>::ScalarType,
                                     typename STLNumericTraits<P, FloatMP>::ScalarType>;
 
+/** @brief Query the concrete arithmetic and bit count of a scalar observation.
+ *  @details The descriptor is obtained from the stored evidence, not from
+ *  a requested extraction precision. This operation never converts a value.
+ */
+template<class... X>
+STLPrecision stl_observation_precision(const std::variant<X...>& observation) {
+    return std::visit([](const auto& value) -> STLPrecision { return value.precision(); }, observation);
+}
+
 /** @brief Check both the floating type and actual precision of a native observation. */
 template<class... X>
 void stl_require_observation_precision(const std::variant<X...>& observation, const STLPrecision& precision) {

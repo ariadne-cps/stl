@@ -18,3 +18,10 @@ or a solution of a specific dynamical system.
 
 Both tutorials also demonstrate validated continuous-time monitoring using
 point and interval enclosure callbacks for a separate simple signal.
+
+The precision example constructs independent DP and MP128 producers of
+the same exact rational state near a strict threshold. The monitor inherits
+the producer precision. Both languages demonstrate native MP quantitative
+results, continuous callbacks, and a family with certified witnesses.
+The C++ examples use the precision-bearing APIs; no conversion from an
+existing DP result is used to demonstrate MP monitoring.

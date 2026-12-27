@@ -54,3 +54,53 @@ family = ContinuousTimeSignalFamily(
 print("All constant signals satisfy:", A(property_formula, family, 0, continuous=options))
 print("Some constant signal satisfies:", E(property_formula, family, 0, continuous=options))
 assert find_signal_witness(property_formula, family, 0, continuous=options) is positive_witness
+
+
+
+# DP and MP producers of the same exact state, not a promotion of DP data.
+# The strict margin 2**-80 is below the resolution of DP around one.
+pr = MultiplePrecision(128)
+delta = Rational(1)
+for _ in range(80):
+    delta = delta / Rational(2)
+above = Rational(1) + delta
+below = Rational(1) - delta
+space = RealSpace([x])
+near_boundary = predicate(RealExpression(x) > Real(1))
+
+dp_trace = ValidatedSTLSampledSignal(space)
+dp_trace.append(0, FloatDPBoundsVector([above], dp))
+mp_trace = ValidatedSTLSampledSignal(space, pr)
+mp_trace.append(0, FloatMPBoundsVector([above], pr))
+negative_trace = ValidatedSTLSampledSignal(space, pr)
+negative_trace.append(0, FloatMPBoundsVector([below], pr))
+
+for trace in (dp_trace, mp_trace):
+    margin = robustness(near_boundary, trace, 0)
+    print("Precision:", margin.precision(), "robustness:", margin)
+    print("Strict satisfaction:", satisfies(near_boundary, trace, 0))
+
+margins = robustness_trace(near_boundary, mp_trace)
+print("Trace result precision:", margins.precision())
+for delay, gradient in robustness_gradient(near_boundary, mp_trace, 0, smooth_semantics):
+    print("MP sensitivity at delay", delay, ":", gradient)
+
+# Native MP point and whole-window callbacks for a constant trajectory.
+def mp_box(_):
+    return FloatMPBoundsVector([above], pr)
+
+mp_continuous = ValidatedContinuousTimeSignal(space, (0, 2), mp_box, mp_box,
+                                             precision=pr)
+always_above = G(near_boundary, (0, 2))
+print("MP continuous robustness:", robustness(always_above, mp_continuous, 0, options))
+assert definitely(satisfies(always_above, mp_continuous, 0))
+
+# Witness precision comes from the trace, not from the monitoring request.
+mp_positive = SampledSignalWitnessCandidate(lambda: mp_trace, precision=mp_trace.precision())
+mp_negative = SampledSignalWitnessCandidate(lambda: negative_trace, precision=negative_trace.precision())
+mp_family = SampledSignalFamily(cover=lambda: ([mp_trace, negative_trace], True),
+                               witnesses=lambda: [mp_positive, mp_negative],
+                               precision=mp_trace.precision())
+assert definitely(E(near_boundary, mp_family, 0))
+assert not possibly(A(near_boundary, mp_family, 0))
+print("MP family precision:", mp_family.precision())

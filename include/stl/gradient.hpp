@@ -34,6 +34,8 @@
 
 namespace Ariadne {
 
+// Use smooth_robustness_gradient for precision-independent monitoring.
+// robustness_gradient is the DP-only compatibility interface and rejects MP.
 // All overloads return sorted (exact relative delay, coordinate vector) pairs.
 // The coordinate order is the signal space. Omitted times have zero sensitivity.
 // Atomic margins must be differentiable and finite and the objective finite.
@@ -111,22 +113,22 @@ std::vector<std::pair<Rational, Vector<FloatDPApproximation>>> robustness_gradie
     const STLFormula&, const SampledSignalInterface<ApproximateTag>&, const Rational&,
     const STLSmoothSemantics&);
 
-/** @brief Enclose derivatives of conventional smooth robustness. */
+/** @brief DP compatibility: enclose derivatives of conventional smooth robustness. */
 std::vector<std::pair<Rational, Vector<FloatDPBounds>>> robustness_gradient(
     const STLFormula&, const SampledSignalInterface<ValidatedTag>&, const Rational&,
     const STLSmoothSemantics&);
 
-/** @brief Evaluate derivatives of conventional smooth robustness on the finite relative-delay grid. */
+/** @brief DP compatibility: evaluate derivatives of conventional smooth robustness on the finite relative-delay grid. */
 std::vector<std::pair<Rational, Vector<FloatDPApproximation>>> robustness_gradient(
     const STLFormula&, const ContinuousTimeSignalInterface<ApproximateTag>&, const Rational&,
     const STLSmoothSemantics&, const STLContinuousMonitorOptions& = STLContinuousMonitorOptions());
 
-/** @brief Enclose derivatives of conventional smooth robustness on the finite relative-delay grid. */
+/** @brief DP compatibility: enclose derivatives of conventional smooth robustness on the finite relative-delay grid. */
 std::vector<std::pair<Rational, Vector<FloatDPBounds>>> robustness_gradient(
     const STLFormula&, const ContinuousTimeSignalInterface<ValidatedTag>&, const Rational&,
     const STLSmoothSemantics&, const STLContinuousMonitorOptions& = STLContinuousMonitorOptions());
 
-/** @brief Enclose derivatives of conventional smooth robustness on the finite relative-delay grid uniformly over the start interval. */
+/** @brief DP compatibility: enclose derivatives of conventional smooth robustness on the finite relative-delay grid uniformly over the start interval. */
 std::vector<std::pair<Rational, Vector<FloatDPBounds>>> robustness_gradient(
     const STLFormula&, const ContinuousTimeSignalInterface<ValidatedTag>&, const RationalInterval&,
     const STLSmoothSemantics&, const STLContinuousMonitorOptions& = STLContinuousMonitorOptions());

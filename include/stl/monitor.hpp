@@ -38,22 +38,29 @@
 
 namespace Ariadne {
 
+// Public precision-bearing monitoring API: satisfies/satisfaction_trace,
+// standard_robustness, smooth_robustness, smooth_robustness_bounds and
+// their quantitative trace counterparts. These functions inherit the signal
+// precision. The DP-returning robustness, robustness_trace and
+// smooth_robustness_enclosure overloads below are compatibility wrappers;
+// they reject MP input and do not round MP results to DP.
+
 /** @brief Evaluate Boolean satisfaction on approximate sample values (not a proof). */
 Bool satisfies(const STLFormula&, const SampledSignalInterface<ApproximateTag>&, const Rational&);
 /** @brief Enclose satisfaction for all admissible sampled signals; missing observations are indeterminate. */
 ValidatedKleenean satisfies(const STLFormula&, const SampledSignalInterface<ValidatedTag>&, const Rational&);
-/** @brief Evaluate the approximate sampled STL robustness. */
+/** @brief DP compatibility: evaluate the approximate sampled STL robustness. */
 FloatDPApproximation robustness(const STLFormula&, const SampledSignalInterface<ApproximateTag>&, const Rational&);
-/** @brief Enclose standard robustness; missing observations contribute the entire extended-real interval. */
+/** @brief DP compatibility: enclose standard robustness; missing observations contribute the entire extended-real interval. */
 FloatDPBounds robustness(const STLFormula&, const SampledSignalInterface<ValidatedTag>&, const Rational&);
 
 /** @brief Evaluate satisfaction at all sample times with sufficient future horizon. */
 std::vector<Bool> satisfaction_trace(const STLFormula&, const SampledSignalInterface<ApproximateTag>&);
 /** @brief Enclose satisfaction at all sample times with sufficient future horizon. */
 std::vector<ValidatedKleenean> satisfaction_trace(const STLFormula&, const SampledSignalInterface<ValidatedTag>&);
-/** @brief Evaluate robustness at all sample times with sufficient future horizon. */
+/** @brief DP compatibility: evaluate robustness at all sample times with sufficient future horizon. */
 std::vector<FloatDPApproximation> robustness_trace(const STLFormula&, const SampledSignalInterface<ApproximateTag>&);
-/** @brief Enclose robustness at all sample times with sufficient future horizon. */
+/** @brief DP compatibility: enclose robustness at all sample times with sufficient future horizon. */
 std::vector<FloatDPBounds> robustness_trace(const STLFormula&, const SampledSignalInterface<ValidatedTag>&);
 
 /** @brief Resolution and work limit for bounded continuous-time monitoring.
@@ -81,17 +88,17 @@ Bool satisfies(const STLFormula&, const ContinuousTimeSignalInterface<Approximat
 /** @brief Rigorous satisfaction at one instant; unavailable observations are indeterminate. */
 ValidatedKleenean satisfies(const STLFormula&, const ContinuousTimeSignalInterface<ValidatedTag>&, const Rational&,
                             const STLContinuousMonitorOptions& = STLContinuousMonitorOptions());
-/** @brief Approximate continuous-time robustness, estimated using a relative-time grid. */
+/** @brief DP compatibility: approximate continuous-time robustness, estimated using a relative-time grid. */
 FloatDPApproximation robustness(const STLFormula&, const ContinuousTimeSignalInterface<ApproximateTag>&, const Rational&,
                                 const STLContinuousMonitorOptions& = STLContinuousMonitorOptions());
-/** @brief Rigorous enclosure of continuous-time robustness, allowing incomplete observation horizons. */
+/** @brief DP compatibility: rigorous enclosure of continuous-time robustness, allowing incomplete observation horizons. */
 FloatDPBounds robustness(const STLFormula&, const ContinuousTimeSignalInterface<ValidatedTag>&, const Rational&,
                          const STLContinuousMonitorOptions& = STLContinuousMonitorOptions());
 
 /** @brief Uniform qualitative evidence over all start times and all enclosed trajectories. */
 ValidatedKleenean satisfies(const STLFormula&, const ContinuousTimeSignalInterface<ValidatedTag>&, const RationalInterval&,
                             const STLContinuousMonitorOptions& = STLContinuousMonitorOptions());
-/** @brief Enclose robustness uniformly over all start times and all enclosed trajectories. */
+/** @brief DP compatibility: enclose robustness uniformly over all start times and all enclosed trajectories. */
 FloatDPBounds robustness(const STLFormula&, const ContinuousTimeSignalInterface<ValidatedTag>&, const RationalInterval&,
                          const STLContinuousMonitorOptions& = STLContinuousMonitorOptions());
 
@@ -270,55 +277,57 @@ inline ValidatedKleenean E(const STLFormula& f, const ContinuousTimeSignalFamily
     return exists(f, family, t, options, continuous);
 }
 
-// Explicit quantitative semantics. The signal type selects the arithmetic and time domain.
-/** @brief Evaluate standard robustness with explicit semantics. */
+// DP-only compatibility overloads with explicit quantitative semantics.
+// New precision-independent callers should use standard_robustness,
+// smooth_robustness and the corresponding precision-bearing trace functions.
+/** @brief DP compatibility: evaluate standard robustness with explicit semantics. */
 FloatDPApproximation robustness(const STLFormula&, const SampledSignalInterface<ApproximateTag>&, const Rational&,
                                 const STLStandardSemantics&);
-/** @brief Evaluate or enclose conventional smooth robustness. */
+/** @brief DP compatibility: evaluate or enclose conventional smooth robustness. */
 FloatDPApproximation robustness(const STLFormula&, const SampledSignalInterface<ApproximateTag>&, const Rational&,
                                 const STLSmoothSemantics&);
-/** @brief Evaluate standard robustness with explicit semantics. */
+/** @brief DP compatibility: evaluate standard robustness with explicit semantics. */
 FloatDPApproximation robustness(const STLFormula&, const ContinuousTimeSignalInterface<ApproximateTag>&, const Rational&,
                                 const STLStandardSemantics&, const STLContinuousMonitorOptions& = STLContinuousMonitorOptions());
-/** @brief Evaluate or enclose conventional smooth robustness on the finite relative-delay grid. */
+/** @brief DP compatibility: evaluate or enclose conventional smooth robustness on the finite relative-delay grid. */
 FloatDPApproximation robustness(const STLFormula&, const ContinuousTimeSignalInterface<ApproximateTag>&, const Rational&,
                                 const STLSmoothSemantics&, const STLContinuousMonitorOptions& = STLContinuousMonitorOptions());
-/** @brief Evaluate standard robustness with explicit semantics. */
+/** @brief DP compatibility: evaluate standard robustness with explicit semantics. */
 FloatDPBounds robustness(const STLFormula&, const SampledSignalInterface<ValidatedTag>&, const Rational&,
                          const STLStandardSemantics&);
-/** @brief Evaluate or enclose conventional smooth robustness. */
+/** @brief DP compatibility: evaluate or enclose conventional smooth robustness. */
 FloatDPBounds robustness(const STLFormula&, const SampledSignalInterface<ValidatedTag>&, const Rational&,
                          const STLSmoothSemantics&);
-/** @brief Enclose both standard and smooth robustness, including smoothing bias. */
+/** @brief DP compatibility: enclose both standard and smooth robustness, including smoothing bias. */
 FloatDPBounds smooth_robustness_enclosure(const STLFormula&, const SampledSignalInterface<ValidatedTag>&, const Rational&,
                                           const STLSmoothSemantics& = STLSmoothSemantics());
-/** @brief Evaluate standard robustness with explicit semantics. */
+/** @brief DP compatibility: evaluate standard robustness with explicit semantics. */
 FloatDPBounds robustness(const STLFormula&, const ContinuousTimeSignalInterface<ValidatedTag>&, const Rational&,
                          const STLStandardSemantics&, const STLContinuousMonitorOptions& = STLContinuousMonitorOptions());
-/** @brief Evaluate or enclose conventional smooth robustness on the finite relative-delay grid. */
+/** @brief DP compatibility: evaluate or enclose conventional smooth robustness on the finite relative-delay grid. */
 FloatDPBounds robustness(const STLFormula&, const ContinuousTimeSignalInterface<ValidatedTag>&, const Rational&,
                          const STLSmoothSemantics&, const STLContinuousMonitorOptions& = STLContinuousMonitorOptions());
-/** @brief Enclose both standard and smooth robustness of the finite grid, including smoothing bias. */
+/** @brief DP compatibility: enclose both standard and smooth robustness of the finite grid, including smoothing bias. */
 FloatDPBounds smooth_robustness_enclosure(const STLFormula&, const ContinuousTimeSignalInterface<ValidatedTag>&, const Rational&,
                                           const STLSmoothSemantics& = STLSmoothSemantics(), const STLContinuousMonitorOptions& = STLContinuousMonitorOptions());
-/** @brief Evaluate standard robustness with explicit semantics. */
+/** @brief DP compatibility: evaluate standard robustness with explicit semantics. */
 FloatDPBounds robustness(const STLFormula&, const ContinuousTimeSignalInterface<ValidatedTag>&, const RationalInterval&,
                          const STLStandardSemantics&, const STLContinuousMonitorOptions& = STLContinuousMonitorOptions());
-/** @brief Evaluate or enclose conventional smooth robustness on the finite relative-delay grid. */
+/** @brief DP compatibility: evaluate or enclose conventional smooth robustness on the finite relative-delay grid. */
 FloatDPBounds robustness(const STLFormula&, const ContinuousTimeSignalInterface<ValidatedTag>&, const RationalInterval&,
                          const STLSmoothSemantics&, const STLContinuousMonitorOptions& = STLContinuousMonitorOptions());
-/** @brief Enclose both standard and smooth robustness of the finite grid, including smoothing bias. */
+/** @brief DP compatibility: enclose both standard and smooth robustness of the finite grid, including smoothing bias. */
 FloatDPBounds smooth_robustness_enclosure(const STLFormula&, const ContinuousTimeSignalInterface<ValidatedTag>&, const RationalInterval&,
                                           const STLSmoothSemantics& = STLSmoothSemantics(), const STLContinuousMonitorOptions& = STLContinuousMonitorOptions());
-/** @brief Evaluate a sampled robustness trace with explicit quantitative semantics. */
+/** @brief DP compatibility: evaluate a sampled robustness trace with explicit quantitative semantics. */
 std::vector<FloatDPApproximation> robustness_trace(const STLFormula&, const SampledSignalInterface<ApproximateTag>&, const STLStandardSemantics&);
-/** @brief Evaluate a sampled robustness trace with explicit quantitative semantics. */
+/** @brief DP compatibility: evaluate a sampled robustness trace with explicit quantitative semantics. */
 std::vector<FloatDPApproximation> robustness_trace(const STLFormula&, const SampledSignalInterface<ApproximateTag>&, const STLSmoothSemantics&);
-/** @brief Evaluate a sampled robustness trace with explicit quantitative semantics. */
+/** @brief DP compatibility: evaluate a sampled robustness trace with explicit quantitative semantics. */
 std::vector<FloatDPBounds> robustness_trace(const STLFormula&, const SampledSignalInterface<ValidatedTag>&, const STLStandardSemantics&);
-/** @brief Evaluate a sampled robustness trace with explicit quantitative semantics. */
+/** @brief DP compatibility: evaluate a sampled robustness trace with explicit quantitative semantics. */
 std::vector<FloatDPBounds> robustness_trace(const STLFormula&, const SampledSignalInterface<ValidatedTag>&, const STLSmoothSemantics&);
-/** @brief Enclose standard and smooth robustness of each complete sampled window. */
+/** @brief DP compatibility: enclose standard and smooth robustness of each complete sampled window. */
 std::vector<FloatDPBounds> smooth_robustness_enclosure_trace(const STLFormula&, const SampledSignalInterface<ValidatedTag>&,
                                                              const STLSmoothSemantics& = STLSmoothSemantics());
 

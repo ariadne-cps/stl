@@ -194,6 +194,7 @@ class Fixture : public Ariadne::Testing::ContextFixture {
         const auto observed = signal.observe(f, 0u);
         const auto& bounds = std::get<FloatMPBounds>(observed);
         ARIADNE_TESTING_PROVE(bounds.precision() == p128);
+        ARIADNE_TESTING_PROVE(std::get<MultiplePrecision>(stl_observation_precision(observed)) == p128);
         ARIADNE_TESTING_PROVE(bounds.lower_raw() == FloatMP(state, p128));
         ARIADNE_TESTING_PROVE(bounds.upper_raw() == FloatMP(state, p128));
         ARIADNE_TESTING_EXPECT_THROWS(std::out_of_range, (void)signal.observe(f, 1u));
@@ -217,6 +218,7 @@ class Fixture : public Ariadne::Testing::ContextFixture {
         ValidatedSTLSampledSignal legacy(sp);
         legacy.append(Rational(0), {FloatDPBounds(1, 2, dp)});
         const auto dp_observed = legacy.observe(f, 0u);
+        ARIADNE_TESTING_PROVE(std::holds_alternative<DoublePrecision>(stl_observation_precision(dp_observed)));
         ARIADNE_TESTING_EXPECT_SAME(std::get<FloatDPBounds>(dp_observed), FloatDPBounds(1, 2, dp));
     }
 

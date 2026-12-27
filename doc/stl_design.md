@@ -233,3 +233,56 @@ defaults; callers requiring resource bounds must specify finite budgets.
 Regressions exercise a cover and witness search beyond 256 entries and
 refinement beyond depth eight, and confirm explicit smaller budgets still
 stop the search. Python constructor defaults are sourced directly from C++.
+
+
+## Trace-owned DP/MP precision (2026-12-27)
+
+Precision is orthogonal to the signal paradigm, time domain and monitoring
+semantics. A numerical producer chooses DP or MP (including the actual
+bit count), and its trace carries that metadata. An independent STL
+producer may choose a precision at construction; an orbit adapter must
+inherit the precision of the orbit that supplies its trace. STL has no
+Orbit, Evolution or Integration dependency, and monitoring functions
+never receive a separate precision selection. Family, cover, candidate,
+certification and refinement edges must preserve the same descriptor;
+DP53 and MP53 are different arithmetic selections. Exact rational times,
+formula syntax and beta remain precision-independent. Function domains
+remain DP; exact domain endpoints may be embedded outward into the native
+arithmetic. No DP numerical result is promoted into purported MP evidence.
+
+The public paradigm-typed interfaces use discriminated DP/MP evidence
+(STLObservation, STLSampleValue and precision-bearing homogeneous result
+carriers), retaining the actual values and their bit counts. MonitorEngine
+and its policies dispatch once on the input precision and share a single
+parametric numerical implementation per operation. Native observation
+oracles can preserve correlations without exposing or materializing a
+state box; the native MP state vector path represents a point or an
+interval box, not arbitrary geometry. Continuous interval callbacks must
+enclose every time in the interval, not merely endpoints. Legacy DP
+geometry and observation providers remain usable.
+
+The canonical precision-bearing C++ operations are standard_robustness,
+smooth_robustness, smooth_robustness_bounds and their trace counterparts,
+plus smooth_robustness_gradient. Qualitative and quantified names are
+unchanged. std::visit accesses native scalar evidence generically;
+stl_observation_precision queries its arithmetic. std::get is checked
+native extraction, not conversion. Trace and gradient result carriers
+retain the descriptor even when empty. The old DP-returning names are
+compatibility wrappers only, until the coordinated migration of existing
+Reasoning callers. The Python names remain unchanged and return concrete
+native scalar types or sequence-like precision-bearing results. No second
+monitoring algorithm or extra Python numerical representation is introduced.
+
+Smoothing beta is checked for positive finite exact value at construction
+and for representability in the producer's precision at monitoring time.
+Validated smooth bounds and gradient enclosures continue to concern the
+same finite-grid objective as their approximate counterparts, not the
+full continuous standard objective. Family quantification retains its
+UPPER-cover / constructive-LOWER-witness semantics and search budgets;
+precision consistency is checked only on visited evidence.
+
+The C++ and Python tutorials use independent exact rational DP/MP128
+producers to demonstrate the sub-DP margin 2^-80, native results, continuous
+state callbacks and certified witness families. Detailed qualification is
+in C++ tests; Python exercises binding contracts with representative
+smoke tests. Performance measurement is a separate local campaign.
