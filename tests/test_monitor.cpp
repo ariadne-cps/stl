@@ -460,7 +460,8 @@ class Fixture : public Ariadne::Testing::ContextFixture {
             ARIADNE_TESTING_PROVE(!possibly(satisfies(R(!nonstrict, !goal, {1, 2}), v, 0)));
             ARIADNE_TESTING_PROVE(definitely(satisfies(F(strict, {0, 3}), v, 0)));
             ARIADNE_TESTING_PROVE(!possibly(satisfies(G(nonstrict, {0, 3}), v, 0)));
-            ARIADNE_TESTING_PROVE(unknown(satisfies(F(strict, {3, 4}), v, 0)));
+            const auto future_evidence = satisfies(F(strict, {3, 4}), v, 0);
+            ARIADNE_TESTING_PROVE(!definitely(future_evidence) && possibly(future_evidence));
             const auto at = satisfaction_trace(strict, a);
             const auto vt = satisfaction_trace(strict, v);
             ARIADNE_TESTING_PROVE(at.size() == 3u);
@@ -472,7 +473,8 @@ class Fixture : public Ariadne::Testing::ContextFixture {
         // margin in DP, whereas MP128/256 above do certify it.
         ValidatedSTLSampledSignal d(space);
         d.append(Rational(0), {FloatDPBounds(above, above, dp)});
-        ARIADNE_TESTING_PROVE(unknown(satisfies(strict, d, 0)));
+        const auto dp_evidence = satisfies(strict, d, 0);
+        ARIADNE_TESTING_PROVE(!definitely(dp_evidence) && possibly(dp_evidence));
         const MultiplePrecision p53(53u);
         ValidatedSTLSampledSignal m(space, p53);
         m.append_native(Rational(0), STLMPState<ValidatedTag>{FloatMPBounds(2, p53)});

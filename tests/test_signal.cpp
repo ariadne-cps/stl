@@ -321,7 +321,8 @@ class Fixture : public Ariadne::Testing::ContextFixture {
             const auto positive = predicate(RealExpression(x) > 1);
             ARIADNE_TESTING_PROVE(satisfies(G(positive, {0, 2}), ap, Rational(2)));
             ARIADNE_TESTING_PROVE(definitely(satisfies(G(positive, {0, 2}), va, Rational(2))));
-            ARIADNE_TESTING_PROVE(unknown(satisfies(G(positive, {0, 3}), va, Rational(2))));
+            const auto partial_evidence = satisfies(G(positive, {0, 3}), va, Rational(2));
+            ARIADNE_TESTING_PROVE(!definitely(partial_evidence) && possibly(partial_evidence));
             ARIADNE_TESTING_EXPECT_THROWS(std::out_of_range, (void)validated.state_at(Integer(1)));
             ARIADNE_TESTING_EXPECT_THROWS(std::out_of_range, (void)ap.sample_value(3u));
             ARIADNE_TESTING_EXPECT_THROWS(std::invalid_argument, (void)validated.evaluate(Integer(2)));
@@ -417,7 +418,8 @@ class Fixture : public Ariadne::Testing::ContextFixture {
             ARIADNE_TESTING_PROVE(satisfies(G(positive, {0, 2}), ap, Rational(0), grid));
             ARIADNE_TESTING_PROVE(definitely(satisfies(G(positive, {0, 2}), va, Rational(0), grid)));
             ARIADNE_TESTING_PROVE(definitely(satisfies(G(positive, {0, 1}), va, RationalInterval(Rational(0), Rational(1)), grid)));
-            ARIADNE_TESTING_PROVE(unknown(satisfies(G(positive, {0, 3}), va, Rational(0), grid)));
+            const auto partial_evidence = satisfies(G(positive, {0, 3}), va, Rational(0), grid);
+            ARIADNE_TESTING_PROVE(!definitely(partial_evidence) && possibly(partial_evidence));
             ARIADNE_TESTING_EXPECT_THROWS(std::invalid_argument, (void)va.evaluate(t));
             ARIADNE_TESTING_EXPECT_THROWS(std::invalid_argument, (void)va.range(domain));
             ARIADNE_TESTING_EXPECT_THROWS(std::invalid_argument, (void)ap.state_at(Rational(3)));
