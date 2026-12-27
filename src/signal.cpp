@@ -155,6 +155,41 @@ void check_mp_state(const Vector<X>& values, SizeType dimension, const STLPrecis
     }
 }
 
+// All temporal domains use the same representation and state checks.
+template<class P>
+void check_signal_state(const STLSampleValue<P>& result, SizeType dimension, const STLPrecision& precision) {
+    if (const auto* native = std::get_if<STLMPState<P>>(&result)) {
+        check_mp_state(*native, dimension, precision);
+    } else {
+        stl_require_dp(precision);
+        const auto& value = std::get<typename STLSignalTraits<P>::ValueType>(result);
+        if constexpr (Same<P, ApproximateTag>) {
+            check_point(value, dimension);
+        } else {
+            if (value.dimension() != dimension) {
+                throw std::invalid_argument("STL signal dimension mismatch");
+            }
+        }
+    }
+}
+
+template<class P, class T>
+std::function<STLSampleValue<P>(const T&)>
+adapt_state_callback(std::function<typename STLSignalTraits<P>::ValueType(const T&)> evaluator) {
+    if (!evaluator) {
+        return {};
+    }
+    return [evaluator = std::move(evaluator)](const T& t) {
+        return STLSampleValue<P>(std::in_place_type<typename STLSignalTraits<P>::ValueType>, evaluator(t));
+    };
+}
+
+void check_time_window(const RationalInterval& domain, const RationalInterval& window) {
+    check_domain(window);
+    check_time(domain, window.lower_bound());
+    check_time(domain, window.upper_bound());
+}
+
 } // namespace
 
 ValidatedEuclideanCompactSet stl_compact_set(const FloatDPExactBox& box) {
@@ -201,19 +236,7 @@ typename SampledSignalInterface<P>::SampleValueType
 
 template<class P>
 void SampledSignalInterface<P>::check_sample_value(const SampleValueType& result) const {
-    if (const auto* native = std::get_if<STLMPState<P>>(&result)) {
-        check_mp_state(*native, dimension(), precision());
-    } else {
-        stl_require_dp(precision());
-        const auto& value = std::get<ValueType>(result);
-        if constexpr (Same<P, ApproximateTag>) {
-            check_point(value, dimension());
-        } else {
-            if (value.dimension() != dimension()) {
-                throw std::invalid_argument("STL signal dimension mismatch");
-            }
-        }
-    }
+    check_signal_state<P>(result, dimension(), precision());
 }
 
 template<class P>
@@ -370,6 +393,57 @@ typename DiscreteTimeSignalInterface<P>::ValueType DiscreteTimeSignalInterface<P
     return evaluate(step(i));
 }
 
+ContinuousTimeSignalInterface<ApproximateTag>::SampleValueType
+    ContinuousTimeSignalInterface<ApproximateTag>::state_at(const Rational& t) const {
+    check_time(domain(), t);
+    auto state = state_at_impl(t);
+    check_signal_state<ApproximateTag>(state, space().dimension(), precision());
+    return state;
+}
+
+ContinuousTimeSignalInterface<ApproximateTag>::ObservationType
+    ContinuousTimeSignalInterface<ApproximateTag>::observe_impl(const EffectiveScalarMultivariateFunction& f, const Rational& t) const {
+    if (const auto* pr = std::get_if<MultiplePrecision>(&precision())) {
+        const auto state = state_at(t);
+        return stl_observation_range(f, std::get<STLMPState<ApproximateTag>>(state), *pr);
+    }
+    return evaluate_range(f, t);
+}
+
+ContinuousTimeSignalInterface<ValidatedTag>::SampleValueType
+    ContinuousTimeSignalInterface<ValidatedTag>::state_at(const Rational& t) const {
+    check_time(domain(), t);
+    auto state = state_at_impl(t);
+    check_signal_state<ValidatedTag>(state, space().dimension(), precision());
+    return state;
+}
+
+ContinuousTimeSignalInterface<ValidatedTag>::ObservationType
+    ContinuousTimeSignalInterface<ValidatedTag>::observe_impl(const EffectiveScalarMultivariateFunction& f, const Rational& t) const {
+    if (const auto* pr = std::get_if<MultiplePrecision>(&precision())) {
+        const auto state = state_at(t);
+        return stl_observation_range(f, std::get<STLMPState<ValidatedTag>>(state), *pr);
+    }
+    return evaluate_range(f, t);
+}
+
+ContinuousTimeSignalInterface<ValidatedTag>::SampleValueType
+    ContinuousTimeSignalInterface<ValidatedTag>::state_range(const RationalInterval& time) const {
+    check_time_window(domain(), time);
+    auto state = state_range_impl(time);
+    check_signal_state<ValidatedTag>(state, space().dimension(), precision());
+    return state;
+}
+
+ContinuousTimeSignalInterface<ValidatedTag>::ObservationType
+    ContinuousTimeSignalInterface<ValidatedTag>::observe_impl(const EffectiveScalarMultivariateFunction& f, const RationalInterval& time) const {
+    if (const auto* pr = std::get_if<MultiplePrecision>(&precision())) {
+        const auto state = state_range(time);
+        return stl_observation_range(f, std::get<STLMPState<ValidatedTag>>(state), *pr);
+    }
+    return evaluate_range(f, time);
+}
+
 ContinuousTimeSignalInterface<ApproximateTag>::ObservationType
     ContinuousTimeSignalInterface<ApproximateTag>::observe(const EffectiveScalarMultivariateFunction& f, const Rational& t) const {
     check_time(domain(), t);
@@ -394,9 +468,7 @@ ContinuousTimeSignalInterface<ValidatedTag>::ObservationType
 
 ContinuousTimeSignalInterface<ValidatedTag>::ObservationType
     ContinuousTimeSignalInterface<ValidatedTag>::observe(const EffectiveScalarMultivariateFunction& f, const RationalInterval& time) const {
-    check_domain(time);
-    check_time(domain(), time.lower_bound());
-    check_time(domain(), time.upper_bound());
+    check_time_window(domain(), time);
     if (f.argument_size() != space().dimension()) {
         throw std::invalid_argument("STL observation dimension mismatch");
     }
@@ -442,43 +514,55 @@ FloatDPBounds ContinuousTimeSignalInterface<ValidatedTag>::evaluate_range(
 
 FunctionalContinuousTimeSignal<ApproximateTag>::FunctionalContinuousTimeSignal(
     const RealSpace& space, const RationalInterval& domain, Evaluator evaluator)
-    : _space(space), _domain(domain), _evaluate(std::move(evaluator)) {
+    : FunctionalContinuousTimeSignal(space, domain, dp, adapt_state_callback<ApproximateTag, Rational>(std::move(evaluator))) {}
+
+FunctionalContinuousTimeSignal<ApproximateTag>::FunctionalContinuousTimeSignal(
+    const RealSpace& space, const RationalInterval& domain, STLPrecision precision, NativeEvaluator evaluator)
+    : ContinuousTimeSignalInterface<ApproximateTag>(precision), _space(space), _domain(domain), _evaluate(std::move(evaluator)) {
     check_domain(domain);
     if (!_evaluate) {
         throw std::invalid_argument("Missing STL point evaluator");
     }
 }
+FunctionalContinuousTimeSignal<ApproximateTag>::SampleValueType
+    FunctionalContinuousTimeSignal<ApproximateTag>::state_at_impl(const Rational& t) const {
+    return _evaluate(t);
+}
 FloatDPApproximationPoint FunctionalContinuousTimeSignal<ApproximateTag>::evaluate(const Rational& t) const {
-    check_time(_domain, t);
-    auto point = _evaluate(t);
-    check_point(point, _space.dimension());
-    return point;
+    stl_require_dp(precision());
+    return std::get<ValueType>(state_at(t));
 }
 FunctionalContinuousTimeSignal<ValidatedTag>::FunctionalContinuousTimeSignal(
     const RealSpace& space, const RationalInterval& domain, Evaluator evaluator, RangeEvaluator range_evaluator)
-    : _space(space), _domain(domain), _evaluate(std::move(evaluator)), _range(std::move(range_evaluator)) {
+    : FunctionalContinuousTimeSignal(space, domain, dp,
+        adapt_state_callback<ValidatedTag, Rational>(std::move(evaluator)),
+        adapt_state_callback<ValidatedTag, RationalInterval>(std::move(range_evaluator))) {}
+
+FunctionalContinuousTimeSignal<ValidatedTag>::FunctionalContinuousTimeSignal(
+    const RealSpace& space, const RationalInterval& domain, STLPrecision precision,
+    NativeEvaluator evaluator, NativeRangeEvaluator range_evaluator)
+    : ContinuousTimeSignalInterface<ValidatedTag>(precision), _space(space), _domain(domain),
+      _evaluate(std::move(evaluator)), _range(std::move(range_evaluator)) {
     check_domain(domain);
     if (!_evaluate || !_range) {
         throw std::invalid_argument("Missing STL enclosure evaluator");
     }
 }
+FunctionalContinuousTimeSignal<ValidatedTag>::SampleValueType
+    FunctionalContinuousTimeSignal<ValidatedTag>::state_at_impl(const Rational& t) const {
+    return _evaluate(t);
+}
+FunctionalContinuousTimeSignal<ValidatedTag>::SampleValueType
+    FunctionalContinuousTimeSignal<ValidatedTag>::state_range_impl(const RationalInterval& time) const {
+    return _range(time);
+}
 ValidatedEuclideanCompactSet FunctionalContinuousTimeSignal<ValidatedTag>::evaluate(const Rational& t) const {
-    check_time(_domain, t);
-    auto set = _evaluate(t);
-    if (set.dimension() != _space.dimension()) {
-        throw std::invalid_argument("STL signal dimension mismatch");
-    }
-    return set;
+    stl_require_dp(precision());
+    return std::get<ValueType>(state_at(t));
 }
 ValidatedEuclideanCompactSet FunctionalContinuousTimeSignal<ValidatedTag>::range(const RationalInterval& time) const {
-    check_domain(time);
-    check_time(_domain, time.lower_bound());
-    check_time(_domain, time.upper_bound());
-    auto set = _range(time);
-    if (set.dimension() != _space.dimension()) {
-        throw std::invalid_argument("STL signal dimension mismatch");
-    }
-    return set;
+    stl_require_dp(precision());
+    return std::get<ValueType>(state_range(time));
 }
 
 template<class P>

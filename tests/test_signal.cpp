@@ -95,6 +95,31 @@ class NativeObservationOracle final : public SampledSignalInterface<ValidatedTag
     }
 };
 
+// Observation-only producer of x(t) = t(1-t) on [0,1]. Its interval
+// callback encloses the interior extremum, independently of state access.
+class MPContinuousObservationOracle final : public ContinuousTimeSignalInterface<ValidatedTag> {
+    RealSpace _space;
+    MultiplePrecision _pr;
+
+  protected:
+    ObservationType observe_impl(const EffectiveScalarMultivariateFunction& f, const Rational& t) const override {
+        const Rational x = t * (Rational(1) - t);
+        return stl_observation_range(f, Vector<FloatMPBounds>{FloatMPBounds(x, x, _pr)}, _pr);
+    }
+    ObservationType observe_impl(const EffectiveScalarMultivariateFunction& f, const RationalInterval&) const override {
+        const FloatMPBounds enclosure(Rational(0), Rational(1, 4), _pr);
+        return stl_observation_range(f, Vector<FloatMPBounds>{enclosure}, _pr);
+    }
+
+  public:
+    MPContinuousObservationOracle(const RealSpace& space, MultiplePrecision pr)
+        : ContinuousTimeSignalInterface<ValidatedTag>(pr), _space(space), _pr(pr) {}
+    const RealSpace& space() const override { return _space; }
+    RationalInterval domain() const override { return {Rational(0), Rational(1)}; }
+    ValueType evaluate(const Rational&) const override { throw std::logic_error("No DP projection"); }
+    ValueType range(const RationalInterval&) const override { throw std::logic_error("No DP projection"); }
+};
+
 class ReportedDimensionSet final : public ValidatedEuclideanCompactSetInterface {
     ValidatedEuclideanCompactSet _set;
     DimensionType _dimension;
@@ -327,6 +352,91 @@ class Fixture : public Ariadne::Testing::ContextFixture {
         ARIADNE_TESTING_PROVE(mp_observation.precision() == p53);
         ARIADNE_TESTING_PROVE(mp_observation.lower_raw() == FloatMP(1, p53));
         ARIADNE_TESTING_PROVE(mp_observation.upper_raw() == FloatMP(2, p53));
+    }
+
+    void test_native_continuous_trace() {
+        using Approximate = FunctionalContinuousTimeSignal<ApproximateTag>;
+        using Validated = FunctionalContinuousTimeSignal<ValidatedTag>;
+        const RealVariable x("x");
+        const RealSpace space({x});
+        const auto f = make_function(space, RealExpression(x) - 1);
+        const RationalInterval domain(Rational(0), Rational(2));
+        Rational delta(1);
+        for (SizeType i = 0; i < 80u; ++i) {
+            delta = delta / Rational(2);
+        }
+        for (const auto pr: {MultiplePrecision(128u), MultiplePrecision(256u)}) {
+            const Approximate::NativeEvaluator point = [pr, delta](const Rational& t) {
+                const Rational x_value = Rational(1) + (Rational(1) + t) * delta;
+                return Approximate::SampleValueType(std::in_place_type<STLMPState<ApproximateTag>>,
+                                                     STLMPState<ApproximateTag>{FloatMPApproximation(x_value, pr)});
+            };
+            const Validated::NativeEvaluator box = [pr, delta](const Rational& t) {
+                const Rational x_value = Rational(1) + (Rational(1) + t) * delta;
+                return Validated::SampleValueType(std::in_place_type<STLMPState<ValidatedTag>>,
+                                                   STLMPState<ValidatedTag>{FloatMPBounds(x_value, x_value, pr)});
+            };
+            const Validated::NativeRangeEvaluator range = [pr, delta](const RationalInterval& t) {
+                const Rational lower = Rational(1) + (Rational(1) + t.lower_bound()) * delta;
+                const Rational upper = Rational(1) + (Rational(1) + t.upper_bound()) * delta;
+                return Validated::SampleValueType(std::in_place_type<STLMPState<ValidatedTag>>,
+                                                   STLMPState<ValidatedTag>{FloatMPBounds(lower, upper, pr)});
+            };
+            const Approximate approximate(space, domain, pr, point);
+            const Validated validated(space, domain, pr, box, range);
+            const ContinuousTimeSignalInterface<ApproximateTag>& ap = approximate;
+            const ContinuousTimeSignalInterface<ValidatedTag>& va = validated;
+            const Rational t(1, 2);
+            const auto state = ap.state_at(t);
+            const auto& values = std::get<STLMPState<ApproximateTag>>(state);
+            ARIADNE_TESTING_PROVE(values.get(0).raw() == FloatMP(Rational(1) + Rational(3, 2) * delta, pr));
+            const auto a = std::get<FloatMPApproximation>(ap.observe(f, t));
+            ARIADNE_TESTING_PROVE(a.precision() == pr);
+            ARIADNE_TESTING_PROVE(a.raw() == FloatMP(Rational(3, 2) * delta, pr));
+            const auto v = std::get<FloatMPBounds>(va.observe(f, t));
+            ARIADNE_TESTING_PROVE(v.precision() == pr);
+            ARIADNE_TESTING_PROVE(v.lower_raw() == a.raw());
+            ARIADNE_TESTING_PROVE(v.upper_raw() == a.raw());
+            const auto states = va.state_range(domain);
+            const auto& interval = std::get<STLMPState<ValidatedTag>>(states);
+            ARIADNE_TESTING_PROVE(interval.get(0).upper_raw() == FloatMP(Rational(1) + Rational(3) * delta, pr));
+            const auto hull = std::get<FloatMPBounds>(va.observe(f, domain));
+            ARIADNE_TESTING_PROVE(hull.precision() == pr);
+            ARIADNE_TESTING_PROVE(hull.lower_raw() == FloatMP(delta, pr));
+            ARIADNE_TESTING_PROVE(hull.upper_raw() == FloatMP(Rational(3) * delta, pr));
+            ARIADNE_TESTING_EXPECT_THROWS(std::invalid_argument, (void)va.evaluate(t));
+            ARIADNE_TESTING_EXPECT_THROWS(std::invalid_argument, (void)va.range(domain));
+            ARIADNE_TESTING_EXPECT_THROWS(std::invalid_argument, (void)ap.state_at(Rational(3)));
+            ARIADNE_TESTING_EXPECT_THROWS(std::invalid_argument, (void)va.state_range(RationalInterval(Rational(2), Rational(1))));
+            ARIADNE_TESTING_EXPECT_THROWS(std::invalid_argument, (void)va.observe(f, RationalInterval(Rational(0), Rational(3))));
+            const Validated wrong_bits(space, domain, pr, box, [](const RationalInterval&) {
+                return Validated::SampleValueType(std::in_place_type<STLMPState<ValidatedTag>>,
+                                                   STLMPState<ValidatedTag>{FloatMPBounds(1, MultiplePrecision(64u))});
+            });
+            ARIADNE_TESTING_EXPECT_THROWS(std::invalid_argument, (void)wrong_bits.observe(f, domain));
+            const Approximate wrong_type(space, domain, pr, [](const Rational&) {
+                return Approximate::SampleValueType(std::in_place_type<Approximate::ValueType>,
+                    FloatDPApproximationPoint(Vector<FloatDPApproximation>{FloatDPApproximation(1, dp)}));
+            });
+            ARIADNE_TESTING_EXPECT_THROWS(std::invalid_argument, (void)wrong_type.observe(f, t));
+            const Validated wrong_dimension(space, domain, pr, [pr](const Rational&) {
+                return Validated::SampleValueType(std::in_place_type<STLMPState<ValidatedTag>>,
+                    STLMPState<ValidatedTag>(0u, FloatMPBounds(0, pr)));
+            }, range);
+            ARIADNE_TESTING_EXPECT_THROWS(std::invalid_argument, (void)wrong_dimension.state_at(t));
+            ARIADNE_TESTING_EXPECT_THROWS(std::invalid_argument, (void)Validated(space, domain, pr, box, {}));
+        }
+        const MultiplePrecision p53(53u);
+        const MPContinuousObservationOracle oracle(space, p53);
+        const auto identity = make_function(space, RealExpression(x));
+        const RationalInterval unit(Rational(0), Rational(1));
+        const auto interior = std::get<FloatMPBounds>(oracle.observe(identity, unit));
+        ARIADNE_TESTING_PROVE(interior.precision() == p53);
+        ARIADNE_TESTING_PROVE(interior.lower_raw() == FloatMP(0, p53));
+        ARIADNE_TESTING_PROVE(interior.upper_raw() == FloatMP(Rational(1, 4), p53));
+        const auto endpoint = std::get<FloatMPBounds>(oracle.observe(identity, Rational(0)));
+        ARIADNE_TESTING_PROVE(endpoint.upper_raw() == FloatMP(0, p53));
+        ARIADNE_TESTING_EXPECT_THROWS(std::invalid_argument, (void)oracle.state_range(unit));
     }
 
     void test_times() {
@@ -717,6 +827,7 @@ int main(int argc, char** argv) {
     ARIADNE_TESTING_ADD_TEST(Fixture, test_erased_observation);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_native_sampled_trace);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_native_discrete_trace);
+    ARIADNE_TESTING_ADD_TEST(Fixture, test_native_continuous_trace);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_times);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_index_boundaries);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_dimensions);

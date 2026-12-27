@@ -60,7 +60,7 @@ struct STLSignalTraits<ValidatedTag> : STLNumericTraits<ValidatedTag> {
     using ValueType = ValidatedEuclideanCompactSet;
 };
 
-/** @brief Native sampled state: existing DP geometry or a numerical MP state enclosure.
+/** @brief Native signal state: existing DP geometry or a numerical MP state enclosure.
  *  @details The MP vector stores a point for ApproximateTag and an interval box
  *  for ValidatedTag. Correlated producers may instead override the observation
  *  oracle without exposing a numerical state box. No DP projection is required.
@@ -221,17 +221,22 @@ class ContinuousTimeSignalInterface<ApproximateTag> : public STLSignalPrecision 
     using ValueType = STLSignalTraits<ApproximateTag>::ValueType;
     using ScalarType = STLSignalTraits<ApproximateTag>::ScalarType;
     using ObservationType = STLObservation<ApproximateTag>;
+    using SampleValueType = STLSampleValue<ApproximateTag>;
 
   protected:
     explicit ContinuousTimeSignalInterface(STLPrecision precision = dp) : STLSignalPrecision(precision) {}
-    /** @brief Native observation provider; default forwards only to a DP oracle. */
-    virtual ObservationType observe_impl(const EffectiveScalarMultivariateFunction& f, const Rational& t) const {
+    /** @brief Optional native point provider; legacy DP geometry is retained. */
+    virtual SampleValueType state_at_impl(const Rational& t) const {
         stl_require_dp(precision());
-        return evaluate_range(f, t);
+        return SampleValueType(std::in_place_type<ValueType>, evaluate(t));
     }
+    /** @brief Native observation provider; correlated producers may override it. */
+    virtual ObservationType observe_impl(const EffectiveScalarMultivariateFunction& f, const Rational& t) const;
 
   public:
     virtual ~ContinuousTimeSignalInterface() = default;
+    /** @brief Optional native state access without precision conversion. */
+    SampleValueType state_at(const Rational&) const;
     /** @brief Observe at an exact physical time without changing precision. */
     ObservationType observe(const EffectiveScalarMultivariateFunction&, const Rational&) const;
     /** @brief Ordered observed state variables. */
@@ -258,25 +263,35 @@ class ContinuousTimeSignalInterface<ValidatedTag> : public STLSignalPrecision {
     using ValueType = STLSignalTraits<ValidatedTag>::ValueType;
     using ScalarType = STLSignalTraits<ValidatedTag>::ScalarType;
     using ObservationType = STLObservation<ValidatedTag>;
+    using SampleValueType = STLSampleValue<ValidatedTag>;
 
   protected:
     explicit ContinuousTimeSignalInterface(STLPrecision precision = dp) : STLSignalPrecision(precision) {}
-    /** @brief Native observation provider; default forwards only to a DP oracle. */
-    virtual ObservationType observe_impl(const EffectiveScalarMultivariateFunction& f, const Rational& t) const {
+    /** @brief Optional native point provider; legacy DP geometry is retained. */
+    virtual SampleValueType state_at_impl(const Rational& t) const {
         stl_require_dp(precision());
-        return evaluate_range(f, t);
+        return SampleValueType(std::in_place_type<ValueType>, evaluate(t));
     }
-    virtual ObservationType observe_impl(const EffectiveScalarMultivariateFunction& f, const RationalInterval& time) const {
+    /** @brief Optional native enclosure provider over a whole time interval. */
+    virtual SampleValueType state_range_impl(const RationalInterval& time) const {
         stl_require_dp(precision());
-        return evaluate_range(f, time);
+        return SampleValueType(std::in_place_type<ValueType>, range(time));
     }
+    /** @brief Native observation provider; correlated producers may override it. */
+    virtual ObservationType observe_impl(const EffectiveScalarMultivariateFunction& f, const Rational& t) const;
+    /** @brief Observe over the whole interval, not just its endpoints. */
+    virtual ObservationType observe_impl(const EffectiveScalarMultivariateFunction& f, const RationalInterval& time) const;
 
   public:
     virtual ~ContinuousTimeSignalInterface() = default;
+    /** @brief Optional native state access without precision conversion. */
+    SampleValueType state_at(const Rational&) const;
     /** @brief Observe at an exact physical time without changing precision. */
     ObservationType observe(const EffectiveScalarMultivariateFunction&, const Rational&) const;
     /** @brief Enclose the observation uniformly over the entire interval. */
     ObservationType observe(const EffectiveScalarMultivariateFunction&, const RationalInterval&) const;
+    /** @brief Optional native state enclosure for every time in the interval. */
+    SampleValueType state_range(const RationalInterval&) const;
     /** @brief Ordered observed state variables. */
     virtual const RealSpace& space() const = 0;
     /** @brief Finite closed physical-time domain. */
@@ -360,15 +375,21 @@ template<>
 class FunctionalContinuousTimeSignal<ApproximateTag> final : public ContinuousTimeSignalInterface<ApproximateTag> {
   public:
     using Evaluator = std::function<ValueType(const Rational&)>;
+    using NativeEvaluator = std::function<SampleValueType(const Rational&)>;
 
   private:
     RealSpace _space;
     RationalInterval _domain;
-    Evaluator _evaluate;
+    NativeEvaluator _evaluate;
+
+  protected:
+    SampleValueType state_at_impl(const Rational&) const override;
 
   public:
-    /** @brief Construct a point-valued trajectory on the supplied physical-time domain. */
+    /** @brief Construct a legacy DP trajectory on the supplied physical-time domain. */
     FunctionalContinuousTimeSignal(const RealSpace&, const RationalInterval&, Evaluator);
+    /** @brief Construct a trace using the producer's precision and point oracle. */
+    FunctionalContinuousTimeSignal(const RealSpace&, const RationalInterval&, STLPrecision, NativeEvaluator);
     const RealSpace& space() const override { return _space; }
     RationalInterval domain() const override { return _domain; }
     ValueType evaluate(const Rational&) const override;
@@ -380,16 +401,25 @@ class FunctionalContinuousTimeSignal<ValidatedTag> final : public ContinuousTime
   public:
     using Evaluator = std::function<ValueType(const Rational&)>;
     using RangeEvaluator = std::function<ValueType(const RationalInterval&)>;
+    using NativeEvaluator = std::function<SampleValueType(const Rational&)>;
+    using NativeRangeEvaluator = std::function<SampleValueType(const RationalInterval&)>;
 
   private:
     RealSpace _space;
     RationalInterval _domain;
-    Evaluator _evaluate;
-    RangeEvaluator _range;
+    NativeEvaluator _evaluate;
+    NativeRangeEvaluator _range;
+
+  protected:
+    SampleValueType state_at_impl(const Rational&) const override;
+    SampleValueType state_range_impl(const RationalInterval&) const override;
 
   public:
-    /** @brief Construct a family enclosure; both callbacks must enclose the same family. */
+    /** @brief Construct a legacy DP family enclosure; both callbacks enclose the same family. */
     FunctionalContinuousTimeSignal(const RealSpace&, const RationalInterval&, Evaluator, RangeEvaluator);
+    /** @brief Construct a precision-bearing family enclosure; both callbacks enclose the same family. */
+    FunctionalContinuousTimeSignal(const RealSpace&, const RationalInterval&, STLPrecision,
+                                   NativeEvaluator, NativeRangeEvaluator);
     const RealSpace& space() const override { return _space; }
     RationalInterval domain() const override { return _domain; }
     ValueType evaluate(const Rational&) const override;
