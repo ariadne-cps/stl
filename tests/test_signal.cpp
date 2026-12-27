@@ -358,7 +358,8 @@ class Fixture : public Ariadne::Testing::ContextFixture {
         // Evaluating on individual samples preserves the gap around zero,
         // unlike evaluating the quadratic over the state hull.
         ARIADNE_TESTING_EXPECT_SAME(signal.evaluate_range(quadratic, time), FloatDPBounds(1, 4, dp));
-        ARIADNE_TESTING_EXPECT_SAME(std::get<FloatDPBounds>(signal.observe(quadratic, time)), FloatDPBounds(1, 4, dp));
+        const auto observed = signal.observe(quadratic, time);
+        ARIADNE_TESTING_EXPECT_SAME(std::get<FloatDPBounds>(observed), FloatDPBounds(1, 4, dp));
         const auto singleton = RationalInterval(Rational(1), Rational(2));
         ARIADNE_TESTING_EXPECT_SAME(signal.evaluate_range(linear, singleton), FloatDPBounds(1, 2, dp));
         ARIADNE_TESTING_EXPECT_SAME(stl_observation_range(linear, signal.range(singleton)), FloatDPBounds(1, 2, dp));
