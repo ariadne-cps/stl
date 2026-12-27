@@ -225,18 +225,97 @@ class Fixture : public Ariadne::Testing::ContextFixture {
         }
     }
     void test_beta_limits_and_full_trace() {
-        ARIADNE_TESTING_EXPECT_THROWS_MESSAGE(std::invalid_argument, (void)STLSmoothSemantics(pow(Rational(2), Int(1024))), "outside the positive FloatDP range");
-        ARIADNE_TESTING_EXPECT_THROWS_MESSAGE(std::invalid_argument, (void)STLSmoothSemantics(pow(Rational(2), Int(-1075))), "outside the positive FloatDP range");
         const RealVariable x("x");
         ValidatedSTLSampledSignal signal(RealSpace({x}));
         signal.append(0, {FloatDPBounds(1, dp)});
         signal.append(2, {FloatDPBounds(2, dp)});
         const auto formula = predicate(RealExpression(x) >= 0);
+        for (const auto& beta: {pow(Rational(2), Int(1024)), pow(Rational(2), Int(-1075))}) {
+            const STLSmoothSemantics semantics(beta);
+            ARIADNE_TESTING_EXPECT_THROWS_MESSAGE(std::invalid_argument, (void)robustness(formula, signal, 0, semantics), "outside the positive FloatDP range");
+            const MultiplePrecision pr(128u);
+            ValidatedSTLSampledSignal mp_signal(RealSpace({x}), pr);
+            mp_signal.append_native(0, STLMPState<ValidatedTag>{FloatMPBounds(0, pr)});
+            mp_signal.append_native(1, STLMPState<ValidatedTag>{FloatMPBounds(0, pr)});
+            const auto result = std::get<FloatMPBounds>(smooth_robustness(F(formula, {0, 1}), mp_signal, 0, semantics));
+            const auto reference = log(FloatMPBounds(2, pr)) / FloatMPBounds(beta, pr);
+            ARIADNE_TESTING_PROVE(result.precision() == pr);
+            ARIADNE_TESTING_PROVE(is_finite(result.lower_raw()) && is_finite(result.upper_raw()));
+            ARIADNE_TESTING_PROVE(result.lower_raw() > 0);
+            ARIADNE_TESTING_PROVE(result.lower_raw() <= reference.upper_raw() && result.upper_raw() >= reference.lower_raw());
+        }
         const auto trace = smooth_robustness_enclosure_trace(formula, signal, STLSmoothSemantics(1));
         ARIADNE_TESTING_PROVE(trace.size() == 2);
         ARIADNE_TESTING_EXPECT_SAME(trace.at(0), FloatDPBounds(1, dp));
         ARIADNE_TESTING_EXPECT_SAME(trace.at(1), FloatDPBounds(2, dp));
     }
+    void test_mp_smooth() {
+        const RealVariable x("x");
+        const RealSpace space({x});
+        const auto atom = predicate(RealExpression(x) > 1);
+        const auto eventually = F(atom, {0, 1});
+        const auto always = G(atom, {0, 1});
+        const Rational delta = pow(Rational(2), Int(-80));
+        const Rational beta = pow(Rational(2), Int(80));
+        const STLSmoothSemantics semantics(beta);
+        for (const auto pr: {MultiplePrecision(128u), MultiplePrecision(256u)}) {
+            ApproximateSTLSampledSignal a(space, pr);
+            ValidatedSTLSampledSignal v(space, pr);
+            const Rational above = Rational(1) + delta;
+            const Rational below = Rational(1) - delta;
+            a.append_native(0, STLMPState<ApproximateTag>{FloatMPApproximation(above, pr)});
+            a.append_native(1, STLMPState<ApproximateTag>{FloatMPApproximation(below, pr)});
+            v.append_native(0, STLMPState<ValidatedTag>{FloatMPBounds(above, above, pr)});
+            v.append_native(1, STLMPState<ValidatedTag>{FloatMPBounds(below, below, pr)});
+            const auto am = std::get<FloatMPApproximation>(smooth_robustness(eventually, a, 0, semantics));
+            const auto vm = std::get<FloatMPBounds>(smooth_robustness(eventually, v, 0, semantics));
+            const auto gm = std::get<FloatMPBounds>(smooth_robustness(always, v, 0, semantics));
+            const auto enclosure = std::get<FloatMPBounds>(smooth_robustness_bounds(eventually, v, 0, semantics));
+            const auto reference = (FloatMPBounds(1, pr) + softplus(FloatMPBounds(-2, pr))) / FloatMPBounds(beta, pr);
+            const FloatMP eps(delta, pr);
+            const FloatMP tolerance(pow(Rational(2), Int(-180)), pr);
+            ARIADNE_TESTING_PROVE(am.precision() == pr && vm.precision() == pr && enclosure.precision() == pr);
+            ARIADNE_TESTING_PROVE(vm.lower_raw() <= reference.upper_raw() && vm.upper_raw() >= reference.lower_raw());
+            const auto widened = reference + FloatMPBounds(-tolerance, tolerance);
+            ARIADNE_TESTING_PROVE(am.raw() >= widened.lower_raw() && am.raw() <= widened.upper_raw());
+            ARIADNE_TESTING_PROVE(gm.lower_raw() <= -reference.lower_raw() && gm.upper_raw() >= -reference.upper_raw());
+            ARIADNE_TESTING_PROVE(enclosure.lower_raw() <= eps && enclosure.upper_raw() >= vm.lower_raw());
+            const auto missing = std::get<FloatMPBounds>(smooth_robustness(F(atom, {0, 2}), v, 0, semantics));
+            ARIADNE_TESTING_PROVE(missing.precision() == pr);
+            ARIADNE_TESTING_PROVE(missing.lower_raw() == -FloatMP::inf(pr) && missing.upper_raw() == FloatMP::inf(pr));
+            const auto mt = smooth_robustness_trace(eventually, a, semantics);
+            const auto bt = smooth_robustness_bounds_trace(eventually, v, semantics);
+            ARIADNE_TESTING_PROVE(std::get<MultiplePrecision>(mt.precision()) == pr);
+            ARIADNE_TESTING_PROVE(std::get<MultiplePrecision>(bt.precision()) == pr);
+            const auto& mv = std::get<std::vector<FloatMPApproximation>>(mt.values());
+            const auto& bv = std::get<std::vector<FloatMPBounds>>(bt.values());
+            ARIADNE_TESTING_PROVE(mv.size() == 1u && bv.size() == 1u);
+            ARIADNE_TESTING_PROVE(mv.at(0).raw() == am.raw());
+            ARIADNE_TESTING_PROVE(bv.at(0).lower_raw() == enclosure.lower_raw() && bv.at(0).upper_raw() == enclosure.upper_raw());
+            const ValidatedSTLSampledSignal empty(space, pr);
+            const auto et = smooth_robustness_trace(atom, empty, semantics);
+            ARIADNE_TESTING_PROVE(std::get<MultiplePrecision>(et.precision()) == pr);
+            ARIADNE_TESTING_PROVE(std::get<std::vector<FloatMPBounds>>(et.values()).empty());
+            ARIADNE_TESTING_EXPECT_THROWS(std::invalid_argument, (void)robustness(atom, v, 0, semantics));
+        }
+        // The continuous validated result describes the finite relative-delay
+        // grid, not a certificate for the continuous standard objective.
+        const MultiplePrecision pr(53u);
+        using V = FunctionalContinuousTimeSignal<ValidatedTag>;
+        const RationalInterval domain(Rational(0), Rational(1));
+        const auto box = [pr](const Rational&) {
+            return V::SampleValueType(std::in_place_type<STLMPState<ValidatedTag>>, STLMPState<ValidatedTag>{FloatMPBounds(2, pr)});
+        };
+        const auto range = [pr](const RationalInterval&) {
+            return V::SampleValueType(std::in_place_type<STLMPState<ValidatedTag>>, STLMPState<ValidatedTag>{FloatMPBounds(2, pr)});
+        };
+        const V v(space, domain, pr, box, range);
+        const auto value = std::get<FloatMPBounds>(smooth_robustness(eventually, v, Rational(0), STLSmoothSemantics(1), STLContinuousMonitorOptions(Rational(1))));
+        const auto reference = FloatMPBounds(1, pr) + log(FloatMPBounds(2, pr));
+        ARIADNE_TESTING_PROVE(value.precision() == pr);
+        ARIADNE_TESTING_PROVE(value.lower_raw() <= reference.upper_raw() && value.upper_raw() >= reference.lower_raw());
+    }
+
     void test_validated_strict_singleton() {
         const RealVariable x("x");
         ValidatedSTLSampledSignal signal(RealSpace({x}));
@@ -256,6 +335,7 @@ int main(int argc, char** argv) {
     ARIADNE_TESTING_ADD_TEST(Fixture, test_continuous_grid);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_extreme_scaled_difference);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_beta_limits_and_full_trace);
+    ARIADNE_TESTING_ADD_TEST(Fixture, test_mp_smooth);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_validated_strict_singleton);
     return ARIADNE_TESTING_RUN_TESTS_WITH_ARGS(argc, argv);
 }

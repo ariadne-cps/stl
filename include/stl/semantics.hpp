@@ -45,7 +45,7 @@ class STLSmoothSemantics {
     Rational _beta;
 
   public:
-    /** @brief Construct a finite positive inverse temperature. */
+    /** @brief Construct an exact finite positive inverse temperature; representability is checked at the trace's precision when monitoring. */
     explicit STLSmoothSemantics(Rational beta = Rational(10));
     /** @brief Return the exact inverse temperature. */
     const Rational& beta() const { return _beta; }

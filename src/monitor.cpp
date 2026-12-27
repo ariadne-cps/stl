@@ -56,10 +56,6 @@ STLSmoothSemantics::STLSmoothSemantics(Rational beta)
     if (!is_finite(beta) || beta <= 0) {
         throw std::invalid_argument("STL smoothing requires finite positive beta");
     }
-    const FloatDPBounds b(beta, dp);
-    if (!is_finite(b.upper_raw()) || b.lower_raw() <= 0) {
-        throw std::invalid_argument("STL smoothing beta is outside the positive FloatDP range");
-    }
 }
 
 namespace {
@@ -106,7 +102,7 @@ struct StandardTraits<ValidatedTag> {
 
 template<class X>
 void check_margin(const X& x) {
-    if constexpr (Same<X, FloatDPApproximation>) {
+    if constexpr (Same<X, Approximation<typename X::RawType>>) {
         if (is_nan(x.raw())) {
             throw std::domain_error("Undefined STL smooth robustness");
         }
@@ -121,7 +117,7 @@ void check_margin(const X& x) {
 // For opposite signs, scale before subtraction: the unscaled difference
 // may overflow even though its product with a small beta is representable.
 template<class X>
-X scaled_difference(const FloatDP& a, const FloatDP& b, const X& beta) {
+X scaled_difference(const typename X::RawType& a, const typename X::RawType& b, const X& beta) {
     if ((a < 0 && b > 0) || (a > 0 && b < 0)) {
         return beta * X(a) - beta * X(b);
     }
@@ -131,7 +127,7 @@ X scaled_difference(const FloatDP& a, const FloatDP& b, const X& beta) {
 // Evaluate a binary softmax weight using the monotonicity in each margin.
 template<class X>
 X smooth_weight(const X& a, const X& b, const X& beta) {
-    if constexpr (Same<X, FloatDPApproximation>) {
+    if constexpr (Same<X, Approximation<typename X::RawType>>) {
         return sigmoid(scaled_difference(a.raw(), b.raw(), beta));
     } else {
         const X lower = sigmoid(scaled_difference(a.lower_raw(), b.upper_raw(), beta));
@@ -143,9 +139,10 @@ X smooth_weight(const X& a, const X& b, const X& beta) {
 // Evaluate a binary log-sum-exp at exact floating endpoints. Translation by
 // the larger endpoint keeps the exponential argument nonpositive.
 template<class X>
-X smooth_max_endpoints(const FloatDP& a, const FloatDP& b, const X& beta) {
-    const FloatDP hi = a < b ? b : a;
-    const FloatDP lo = a < b ? a : b;
+X smooth_max_endpoints(const typename X::RawType& a, const typename X::RawType& b, const X& beta) {
+    using F = typename X::RawType;
+    const F hi = a < b ? b : a;
+    const F lo = a < b ? a : b;
     // Extended-real identities avoid infinity minus infinity.
     if (is_inf(hi) || is_inf(lo)) {
         return X(hi);
@@ -155,7 +152,7 @@ X smooth_max_endpoints(const FloatDP& a, const FloatDP& b, const X& beta) {
 
 template<class X>
 X smooth_max_pair(const X& a, const X& b, const X& beta) {
-    if constexpr (Same<X, FloatDPApproximation>) {
+    if constexpr (Same<X, Approximation<typename X::RawType>>) {
         return smooth_max_endpoints(a.raw(), b.raw(), beta);
     } else {
         // Log-sum-exp is monotone in each argument, so endpoint evaluation
@@ -183,7 +180,7 @@ class SmoothArithmetic {
     std::vector<std::vector<Edge>> _tape;
 
     static bool finite(const X& value) {
-        if constexpr (Same<X, FloatDPApproximation>) {
+        if constexpr (Same<X, Approximation<typename X::RawType>>) {
             return is_finite(value.raw()) ? true : false;
         } else {
             return is_finite(value.lower_raw()) && is_finite(value.upper_raw()) ? true : false;
@@ -221,7 +218,7 @@ class SmoothArithmetic {
             return constant(result);
         }
         return {
-            result, record({{a.node, X(-1, dp)}}
+            result, record({{a.node, X(-1, a.margin.precision())}}
              )
         };
     }
@@ -263,8 +260,8 @@ class SmoothArithmetic {
         if (!finite(root.margin)) {
             throw std::domain_error("STL smooth gradient requires finite robustness");
         }
-        std::vector<X> result(_tape.size(), X(0, dp));
-        result[root.node] = X(1, dp);
+        std::vector<X> result(_tape.size(), X(0, root.margin.precision()));
+        result[root.node] = X(1, root.margin.precision());
         for (SizeType i = _tape.size(); i > 0; --i) {
             for (const auto& edge: _tape[i - 1]) {
                 result[edge.first] += result[i - 1] * edge.second;
@@ -280,6 +277,7 @@ class SmoothArithmetic {
 template<class X>
 class SmoothAggregate {
     using Value = SmoothValue<X>;
+    using F = typename X::RawType;
     SmoothArithmetic<X>& _arithmetic;
     const X& _beta;
     STLSmoothMode _mode;
@@ -290,7 +288,7 @@ class SmoothAggregate {
   public:
     SmoothAggregate(SmoothArithmetic<X>& arithmetic, const X& beta, STLSmoothMode mode, bool minimum)
         : _arithmetic(arithmetic), _beta(beta), _mode(minimum ? dual_mode(mode) : mode), _minimum(minimum),
-          _sum(arithmetic.constant(X(-FloatDP::inf(dp)))) {}
+          _sum(arithmetic.constant(X(-F::inf(beta.precision())))) {}
 
     void add(const Value& value) {
         check_margin(value.margin);
@@ -307,7 +305,7 @@ class SmoothAggregate {
     Value result() const {
         Value value = _sum;
         if (_count > 1 && _mode == STLSmoothMode::LowerRobustness) {
-            value = _arithmetic.subtract_constant(value, log(X(Integer(_count), dp)) / _beta);
+            value = _arithmetic.subtract_constant(value, log(X(Integer(_count), _beta.precision())) / _beta);
         }
         check_margin(value.margin);
         return _minimum ? _arithmetic.negate(value) : value;
@@ -416,24 +414,37 @@ class SatisfactionPolicy {
     }
 };
 
-template<class P>
+template<class P, class F>
 class SmoothPolicy {
   public:
-    using X = typename STLSignalTraits<P>::ScalarType;
+    using X = typename STLNumericTraits<P, F>::ScalarType;
     using Value = SmoothValue<X>;
     static constexpr bool cover_cells = false;
 
   private:
+    static X checked_beta(const Rational& beta, typename F::PrecisionType precision) {
+        const Bounds<F> b(beta, precision);
+        if (!is_finite(b.upper_raw()) || b.lower_raw() <= 0) {
+            if constexpr (Same<F, FloatDP>) {
+                throw std::invalid_argument("STL smoothing beta is outside the positive FloatDP range");
+            } else {
+                throw std::invalid_argument("STL smoothing beta is outside the positive FloatMP range");
+            }
+        }
+        return X(beta, precision);
+    }
+
     X _beta;
     SmoothArithmetic<X> _arithmetic;
 
   public:
-    explicit SmoothPolicy(const STLSmoothSemantics& semantics, DoublePrecision precision) : _beta(semantics.beta(), precision) {}
-    Value constant(Bool value) const { return _arithmetic.constant(X(value ? FloatDP::inf(dp) : -FloatDP::inf(dp))); }
+    explicit SmoothPolicy(const STLSmoothSemantics& semantics, typename F::PrecisionType precision)
+        : _beta(checked_beta(semantics.beta(), precision)) {}
+    Value constant(Bool value) const { return _arithmetic.constant(X(value ? F::inf(_beta.precision()) : -F::inf(_beta.precision()))); }
     Value unknown()
         requires Same<P, ValidatedTag>
     {
-        return _arithmetic.constant(X(-FloatDP::inf(dp), FloatDP::inf(dp)));
+        return _arithmetic.constant(X(-F::inf(_beta.precision()), F::inf(_beta.precision())));
     }
     Value atom(const X& value, Bool) {
         check_margin(value);
@@ -496,6 +507,7 @@ class TimeDomain {
         }
     }
     const RealSpace& space() const { return _signal.space(); }
+    typename F::PrecisionType precision() const { return std::get<typename F::PrecisionType>(_signal.precision()); }
 
     bool check_query(const STLFormula& f, const TimeWindow& t, bool allow_partial = false) const {
         if (!is_finite(t.lower) || !is_finite(t.upper) || t.lower > t.upper) {
@@ -883,9 +895,9 @@ class MonitorEngine {
         std::map<const STLAtomicPredicate*, std::vector<EffectiveScalarMultivariateFunction>> derivatives;
         const SizeType dimension = _time.space().dimension();
         for (const auto& leaf: _leaves) {
-            auto g = gradients.try_emplace(leaf.time, dimension, X(0, dp)).first;
+            auto g = gradients.try_emplace(leaf.time, dimension, X(0, _time.precision())).first;
             const X& weight = adjoints[leaf.node];
-            if constexpr (Same<X, FloatDPApproximation>) {
+            if constexpr (Same<X, Approximation<typename X::RawType>>) {
                 if (weight.raw() == 0) {
                     continue;
                 }
@@ -935,36 +947,48 @@ class MonitorEngine {
     }
 };
 
+// The remaining DP gradient compatibility entry points use the same
+// parametric smooth policy. S4b exposes the precision-bearing gradient result.
 template<class P, bool Continuous>
-using SmoothMonitor = MonitorEngine<P, Continuous, SmoothPolicy<P>>;
+using SmoothMonitor = MonitorEngine<P, Continuous, SmoothPolicy<P, FloatDP>>;
 
-// Select the arithmetic once from the input trace, independently of policy.
+// Select the arithmetic once from the input trace, independently of semantics.
 template<class P, bool Continuous, template<class, class> class Policy,
-         class Signal, class Evaluate, class... Options>
-auto dispatch_standard_monitor(const Signal& signal, Evaluate evaluate, const Options&... options) {
+         class Signal, class Semantics, class Evaluate, class... Options>
+auto dispatch_monitor(const Signal& signal, const Semantics& semantics, Evaluate evaluate, const Options&... options) {
     if (std::holds_alternative<MultiplePrecision>(signal.precision())) {
-        MonitorEngine<P, Continuous, Policy<P, FloatMP>> monitor(signal, STLStandardSemantics(), options...);
+        MonitorEngine<P, Continuous, Policy<P, FloatMP>> monitor(signal, semantics, options...);
         return evaluate(monitor);
     }
-    MonitorEngine<P, Continuous, Policy<P, FloatDP>> monitor(signal, STLStandardSemantics(), options...);
+    MonitorEngine<P, Continuous, Policy<P, FloatDP>> monitor(signal, semantics, options...);
     return evaluate(monitor);
 }
 
-template<class P, bool Continuous, class Signal, class... Options>
-STLObservation<P> standard_margin(const STLFormula& f, const Signal& signal,
-                                  const TimeWindow& t, const Options&... options) {
-    return dispatch_standard_monitor<P, Continuous, StandardPolicy>(signal, [&](auto& monitor) -> STLObservation<P> {
-        return monitor.at(f, t).margin;
+template<class P, bool Continuous, template<class, class> class Policy, bool Enclosure = false,
+         class Signal, class Semantics, class... Options>
+STLObservation<P> quantitative_margin(const STLFormula& f, const Signal& signal,
+                                      const TimeWindow& t, const Semantics& semantics, const Options&... options) {
+    return dispatch_monitor<P, Continuous, Policy>(signal, semantics, [&](auto& monitor) -> STLObservation<P> {
+        if constexpr (Enclosure) {
+            return monitor.enclosure(f, t);
+        } else {
+            return monitor.at(f, t).margin;
+        }
     }, options...);
 }
 
-template<class P>
-STLRobustnessTrace<P> standard_margin_trace(const STLFormula& f, const SampledSignalInterface<P>& signal) {
-    return dispatch_standard_monitor<P, false, StandardPolicy>(signal, [&](auto& monitor) -> STLRobustnessTrace<P> {
+template<class P, template<class, class> class Policy, bool Enclosure = false, class Semantics>
+STLRobustnessTrace<P> quantitative_trace(const STLFormula& f, const SampledSignalInterface<P>& signal,
+                                        const Semantics& semantics) {
+    return dispatch_monitor<P, false, Policy>(signal, semantics, [&](auto& monitor) -> STLRobustnessTrace<P> {
         using X = typename std::decay_t<decltype(monitor)>::X;
         std::vector<X> result;
-        for (const auto& value: monitor.trace(f)) {
-            result.push_back(value.margin);
+        if constexpr (Enclosure) {
+            result = monitor.trace(f, [&](const TimeWindow& t) { return monitor.enclosure(f, t); });
+        } else {
+            for (const auto& value: monitor.trace(f)) {
+                result.push_back(value.margin);
+            }
         }
         using Values = typename STLRobustnessTrace<P>::Values;
         return STLRobustnessTrace<P>(signal.precision(), Values(std::in_place_type<std::vector<X>>, std::move(result)));
@@ -974,7 +998,7 @@ STLRobustnessTrace<P> standard_margin_trace(const STLFormula& f, const SampledSi
 } // namespace
 
 Bool satisfies(const STLFormula& f, const SampledSignalInterface<ApproximateTag>& s, const Rational& t) {
-    return dispatch_standard_monitor<ApproximateTag, false, SatisfactionPolicy>(s, [&](auto& monitor) {
+    return dispatch_monitor<ApproximateTag, false, SatisfactionPolicy>(s, STLStandardSemantics(), [&](auto& monitor) {
         return monitor.at(f, {t, t});
     });
 }
@@ -986,14 +1010,18 @@ FloatDPApproximation robustness(const STLFormula& f, const SampledSignalInterfac
     return std::get<FloatDPApproximation>(standard_robustness(f, s, t));
 }
 STLObservation<ApproximateTag> standard_robustness(const STLFormula& f, const SampledSignalInterface<ApproximateTag>& s, const Rational& t) {
-    return standard_margin<ApproximateTag, false>(f, s, {t, t});
+    return quantitative_margin<ApproximateTag, false, StandardPolicy>(f, s, {t, t}, STLStandardSemantics());
 }
 FloatDPApproximation robustness(const STLFormula& f, const SampledSignalInterface<ApproximateTag>& s, const Rational& t, const STLSmoothSemantics& semantics) {
-    return SmoothMonitor<ApproximateTag, false>(s, semantics).at(f, {t, t}).margin;
+    stl_require_dp(s.precision());
+    return std::get<FloatDPApproximation>(smooth_robustness(f, s, t, semantics));
+}
+STLObservation<ApproximateTag> smooth_robustness(const STLFormula& f, const SampledSignalInterface<ApproximateTag>& s, const Rational& t, const STLSmoothSemantics& semantics) {
+    return quantitative_margin<ApproximateTag, false, SmoothPolicy>(f, s, {t, t}, semantics);
 }
 
 Bool satisfies(const STLFormula& f, const ContinuousTimeSignalInterface<ApproximateTag>& s, const Rational& t, const STLContinuousMonitorOptions& grid) {
-    return dispatch_standard_monitor<ApproximateTag, true, SatisfactionPolicy>(s, [&](auto& monitor) {
+    return dispatch_monitor<ApproximateTag, true, SatisfactionPolicy>(s, STLStandardSemantics(), [&](auto& monitor) {
         return monitor.at(f, {t, t});
     }, grid);
 }
@@ -1005,14 +1033,18 @@ FloatDPApproximation robustness(const STLFormula& f, const ContinuousTimeSignalI
     return std::get<FloatDPApproximation>(standard_robustness(f, s, t, grid));
 }
 STLObservation<ApproximateTag> standard_robustness(const STLFormula& f, const ContinuousTimeSignalInterface<ApproximateTag>& s, const Rational& t, const STLContinuousMonitorOptions& grid) {
-    return standard_margin<ApproximateTag, true>(f, s, {t, t}, grid);
+    return quantitative_margin<ApproximateTag, true, StandardPolicy>(f, s, {t, t}, STLStandardSemantics(), grid);
 }
 FloatDPApproximation robustness(const STLFormula& f, const ContinuousTimeSignalInterface<ApproximateTag>& s, const Rational& t, const STLSmoothSemantics& semantics, const STLContinuousMonitorOptions& grid) {
-    return SmoothMonitor<ApproximateTag, true>(s, semantics, grid).at(f, {t, t}).margin;
+    stl_require_dp(s.precision());
+    return std::get<FloatDPApproximation>(smooth_robustness(f, s, t, semantics, grid));
+}
+STLObservation<ApproximateTag> smooth_robustness(const STLFormula& f, const ContinuousTimeSignalInterface<ApproximateTag>& s, const Rational& t, const STLSmoothSemantics& semantics, const STLContinuousMonitorOptions& grid) {
+    return quantitative_margin<ApproximateTag, true, SmoothPolicy>(f, s, {t, t}, semantics, grid);
 }
 
 ValidatedKleenean satisfies(const STLFormula& f, const SampledSignalInterface<ValidatedTag>& s, const Rational& t) {
-    return dispatch_standard_monitor<ValidatedTag, false, SatisfactionPolicy>(s, [&](auto& monitor) {
+    return dispatch_monitor<ValidatedTag, false, SatisfactionPolicy>(s, STLStandardSemantics(), [&](auto& monitor) {
         return monitor.at(f, {t, t});
     });
 }
@@ -1024,18 +1056,26 @@ FloatDPBounds robustness(const STLFormula& f, const SampledSignalInterface<Valid
     return std::get<FloatDPBounds>(standard_robustness(f, s, t));
 }
 STLObservation<ValidatedTag> standard_robustness(const STLFormula& f, const SampledSignalInterface<ValidatedTag>& s, const Rational& t) {
-    return standard_margin<ValidatedTag, false>(f, s, {t, t});
+    return quantitative_margin<ValidatedTag, false, StandardPolicy>(f, s, {t, t}, STLStandardSemantics());
 }
 FloatDPBounds robustness(const STLFormula& f, const SampledSignalInterface<ValidatedTag>& s, const Rational& t, const STLSmoothSemantics& semantics) {
-    return SmoothMonitor<ValidatedTag, false>(s, semantics).at(f, {t, t}).margin;
+    stl_require_dp(s.precision());
+    return std::get<FloatDPBounds>(smooth_robustness(f, s, t, semantics));
+}
+STLObservation<ValidatedTag> smooth_robustness(const STLFormula& f, const SampledSignalInterface<ValidatedTag>& s, const Rational& t, const STLSmoothSemantics& semantics) {
+    return quantitative_margin<ValidatedTag, false, SmoothPolicy>(f, s, {t, t}, semantics);
 }
 FloatDPBounds smooth_robustness_enclosure(const STLFormula& f, const SampledSignalInterface<ValidatedTag>& s, const Rational& t,
                                           const STLSmoothSemantics& semantics) {
-    return SmoothMonitor<ValidatedTag, false>(s, semantics).enclosure(f, {t, t});
+    stl_require_dp(s.precision());
+    return std::get<FloatDPBounds>(smooth_robustness_bounds(f, s, t, semantics));
+}
+STLObservation<ValidatedTag> smooth_robustness_bounds(const STLFormula& f, const SampledSignalInterface<ValidatedTag>& s, const Rational& t, const STLSmoothSemantics& semantics) {
+    return quantitative_margin<ValidatedTag, false, SmoothPolicy, true>(f, s, {t, t}, semantics);
 }
 
 ValidatedKleenean satisfies(const STLFormula& f, const ContinuousTimeSignalInterface<ValidatedTag>& s, const Rational& t, const STLContinuousMonitorOptions& grid) {
-    return dispatch_standard_monitor<ValidatedTag, true, SatisfactionPolicy>(s, [&](auto& monitor) {
+    return dispatch_monitor<ValidatedTag, true, SatisfactionPolicy>(s, STLStandardSemantics(), [&](auto& monitor) {
         return monitor.at(f, {t, t});
     }, grid);
 }
@@ -1047,18 +1087,26 @@ FloatDPBounds robustness(const STLFormula& f, const ContinuousTimeSignalInterfac
     return std::get<FloatDPBounds>(standard_robustness(f, s, t, grid));
 }
 STLObservation<ValidatedTag> standard_robustness(const STLFormula& f, const ContinuousTimeSignalInterface<ValidatedTag>& s, const Rational& t, const STLContinuousMonitorOptions& grid) {
-    return standard_margin<ValidatedTag, true>(f, s, {t, t}, grid);
+    return quantitative_margin<ValidatedTag, true, StandardPolicy>(f, s, {t, t}, STLStandardSemantics(), grid);
 }
 FloatDPBounds robustness(const STLFormula& f, const ContinuousTimeSignalInterface<ValidatedTag>& s, const Rational& t, const STLSmoothSemantics& semantics, const STLContinuousMonitorOptions& grid) {
-    return SmoothMonitor<ValidatedTag, true>(s, semantics, grid).at(f, {t, t}).margin;
+    stl_require_dp(s.precision());
+    return std::get<FloatDPBounds>(smooth_robustness(f, s, t, semantics, grid));
+}
+STLObservation<ValidatedTag> smooth_robustness(const STLFormula& f, const ContinuousTimeSignalInterface<ValidatedTag>& s, const Rational& t, const STLSmoothSemantics& semantics, const STLContinuousMonitorOptions& grid) {
+    return quantitative_margin<ValidatedTag, true, SmoothPolicy>(f, s, {t, t}, semantics, grid);
 }
 FloatDPBounds smooth_robustness_enclosure(const STLFormula& f, const ContinuousTimeSignalInterface<ValidatedTag>& s, const Rational& t,
                                           const STLSmoothSemantics& semantics, const STLContinuousMonitorOptions& grid) {
-    return SmoothMonitor<ValidatedTag, true>(s, semantics, grid).enclosure(f, {t, t});
+    stl_require_dp(s.precision());
+    return std::get<FloatDPBounds>(smooth_robustness_bounds(f, s, t, semantics, grid));
+}
+STLObservation<ValidatedTag> smooth_robustness_bounds(const STLFormula& f, const ContinuousTimeSignalInterface<ValidatedTag>& s, const Rational& t, const STLSmoothSemantics& semantics, const STLContinuousMonitorOptions& grid) {
+    return quantitative_margin<ValidatedTag, true, SmoothPolicy, true>(f, s, {t, t}, semantics, grid);
 }
 
 ValidatedKleenean satisfies(const STLFormula& f, const ContinuousTimeSignalInterface<ValidatedTag>& s, const RationalInterval& t, const STLContinuousMonitorOptions& grid) {
-    return dispatch_standard_monitor<ValidatedTag, true, SatisfactionPolicy>(s, [&](auto& monitor) {
+    return dispatch_monitor<ValidatedTag, true, SatisfactionPolicy>(s, STLStandardSemantics(), [&](auto& monitor) {
         return monitor.at(f, {t.lower_bound(), t.upper_bound()});
     }, grid);
 }
@@ -1070,18 +1118,26 @@ FloatDPBounds robustness(const STLFormula& f, const ContinuousTimeSignalInterfac
     return std::get<FloatDPBounds>(standard_robustness(f, s, t, grid));
 }
 STLObservation<ValidatedTag> standard_robustness(const STLFormula& f, const ContinuousTimeSignalInterface<ValidatedTag>& s, const RationalInterval& t, const STLContinuousMonitorOptions& grid) {
-    return standard_margin<ValidatedTag, true>(f, s, {t.lower_bound(), t.upper_bound()}, grid);
+    return quantitative_margin<ValidatedTag, true, StandardPolicy>(f, s, {t.lower_bound(), t.upper_bound()}, STLStandardSemantics(), grid);
 }
 FloatDPBounds robustness(const STLFormula& f, const ContinuousTimeSignalInterface<ValidatedTag>& s, const RationalInterval& t, const STLSmoothSemantics& semantics, const STLContinuousMonitorOptions& grid) {
-    return SmoothMonitor<ValidatedTag, true>(s, semantics, grid).at(f, {t.lower_bound(), t.upper_bound()}).margin;
+    stl_require_dp(s.precision());
+    return std::get<FloatDPBounds>(smooth_robustness(f, s, t, semantics, grid));
+}
+STLObservation<ValidatedTag> smooth_robustness(const STLFormula& f, const ContinuousTimeSignalInterface<ValidatedTag>& s, const RationalInterval& t, const STLSmoothSemantics& semantics, const STLContinuousMonitorOptions& grid) {
+    return quantitative_margin<ValidatedTag, true, SmoothPolicy>(f, s, {t.lower_bound(), t.upper_bound()}, semantics, grid);
 }
 FloatDPBounds smooth_robustness_enclosure(const STLFormula& f, const ContinuousTimeSignalInterface<ValidatedTag>& s, const RationalInterval& t,
                                           const STLSmoothSemantics& semantics, const STLContinuousMonitorOptions& grid) {
-    return SmoothMonitor<ValidatedTag, true>(s, semantics, grid).enclosure(f, {t.lower_bound(), t.upper_bound()});
+    stl_require_dp(s.precision());
+    return std::get<FloatDPBounds>(smooth_robustness_bounds(f, s, t, semantics, grid));
+}
+STLObservation<ValidatedTag> smooth_robustness_bounds(const STLFormula& f, const ContinuousTimeSignalInterface<ValidatedTag>& s, const RationalInterval& t, const STLSmoothSemantics& semantics, const STLContinuousMonitorOptions& grid) {
+    return quantitative_margin<ValidatedTag, true, SmoothPolicy, true>(f, s, {t.lower_bound(), t.upper_bound()}, semantics, grid);
 }
 
 std::vector<Bool> satisfaction_trace(const STLFormula& f, const SampledSignalInterface<ApproximateTag>& s) {
-    return dispatch_standard_monitor<ApproximateTag, false, SatisfactionPolicy>(s, [&](auto& monitor) {
+    return dispatch_monitor<ApproximateTag, false, SatisfactionPolicy>(s, STLStandardSemantics(), [&](auto& monitor) {
         return monitor.trace(f);
     });
 }
@@ -1093,19 +1149,18 @@ std::vector<FloatDPApproximation> robustness_trace(const STLFormula& f, const Sa
     return std::get<std::vector<FloatDPApproximation>>(standard_robustness_trace(f, s).values());
 }
 STLRobustnessTrace<ApproximateTag> standard_robustness_trace(const STLFormula& f, const SampledSignalInterface<ApproximateTag>& s) {
-    return standard_margin_trace(f, s);
+    return quantitative_trace<ApproximateTag, StandardPolicy>(f, s, STLStandardSemantics());
 }
 std::vector<FloatDPApproximation> robustness_trace(const STLFormula& f, const SampledSignalInterface<ApproximateTag>& s, const STLSmoothSemantics& semantics) {
-    SmoothMonitor<ApproximateTag, false> monitor(s, semantics);
-    std::vector<FloatDPApproximation> result;
-    for (const auto& value: monitor.trace(f)) {
-        result.push_back(value.margin);
-    }
-    return result;
+    stl_require_dp(s.precision());
+    return std::get<std::vector<FloatDPApproximation>>(smooth_robustness_trace(f, s, semantics).values());
+}
+STLRobustnessTrace<ApproximateTag> smooth_robustness_trace(const STLFormula& f, const SampledSignalInterface<ApproximateTag>& s, const STLSmoothSemantics& semantics) {
+    return quantitative_trace<ApproximateTag, SmoothPolicy>(f, s, semantics);
 }
 
 std::vector<ValidatedKleenean> satisfaction_trace(const STLFormula& f, const SampledSignalInterface<ValidatedTag>& s) {
-    return dispatch_standard_monitor<ValidatedTag, false, SatisfactionPolicy>(s, [&](auto& monitor) {
+    return dispatch_monitor<ValidatedTag, false, SatisfactionPolicy>(s, STLStandardSemantics(), [&](auto& monitor) {
         return monitor.trace(f);
     });
 }
@@ -1117,21 +1172,24 @@ std::vector<FloatDPBounds> robustness_trace(const STLFormula& f, const SampledSi
     return std::get<std::vector<FloatDPBounds>>(standard_robustness_trace(f, s).values());
 }
 STLRobustnessTrace<ValidatedTag> standard_robustness_trace(const STLFormula& f, const SampledSignalInterface<ValidatedTag>& s) {
-    return standard_margin_trace(f, s);
+    return quantitative_trace<ValidatedTag, StandardPolicy>(f, s, STLStandardSemantics());
 }
 std::vector<FloatDPBounds> robustness_trace(const STLFormula& f, const SampledSignalInterface<ValidatedTag>& s, const STLSmoothSemantics& semantics) {
-    SmoothMonitor<ValidatedTag, false> monitor(s, semantics);
-    std::vector<FloatDPBounds> result;
-    for (const auto& value: monitor.trace(f)) {
-        result.push_back(value.margin);
-    }
-    return result;
+    stl_require_dp(s.precision());
+    return std::get<std::vector<FloatDPBounds>>(smooth_robustness_trace(f, s, semantics).values());
+}
+STLRobustnessTrace<ValidatedTag> smooth_robustness_trace(const STLFormula& f, const SampledSignalInterface<ValidatedTag>& s, const STLSmoothSemantics& semantics) {
+    return quantitative_trace<ValidatedTag, SmoothPolicy>(f, s, semantics);
 }
 
 std::vector<FloatDPBounds> smooth_robustness_enclosure_trace(const STLFormula& f, const SampledSignalInterface<ValidatedTag>& s,
                                                              const STLSmoothSemantics& semantics) {
-    SmoothMonitor<ValidatedTag, false> monitor(s, semantics);
-    return monitor.trace(f, [&](const TimeWindow& t) { return monitor.enclosure(f, t); });
+    stl_require_dp(s.precision());
+    return std::get<std::vector<FloatDPBounds>>(smooth_robustness_bounds_trace(f, s, semantics).values());
+}
+STLRobustnessTrace<ValidatedTag> smooth_robustness_bounds_trace(const STLFormula& f, const SampledSignalInterface<ValidatedTag>& s,
+                                                             const STLSmoothSemantics& semantics) {
+    return quantitative_trace<ValidatedTag, SmoothPolicy, true>(f, s, semantics);
 }
 
 std::vector<std::pair<Rational, Vector<FloatDPApproximation>>> robustness_gradient(
