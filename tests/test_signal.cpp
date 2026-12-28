@@ -785,6 +785,9 @@ class Fixture : public Ariadne::Testing::ContextFixture {
         ARIADNE_TESTING_EXPECT_THROWS(std::out_of_range, (void)approximate.evaluate_range(observation, 1));
         ARIADNE_TESTING_EXPECT_THROWS(std::out_of_range, (void)validated.evaluate_range(observation, 2));
         ARIADNE_TESTING_EXPECT_THROWS(std::invalid_argument, (void)approximate.evaluate_range(large_observation, 0));
+        ARIADNE_TESTING_EXPECT_THROWS_MESSAGE(std::out_of_range, (void)approximate.observe(observation, 1u), "sample index outside signal domain");
+        ARIADNE_TESTING_EXPECT_THROWS_MESSAGE(std::invalid_argument, (void)approximate.observe(large_observation, 0u), "observation dimension mismatch");
+        ARIADNE_TESTING_EXPECT_THROWS_MESSAGE(std::invalid_argument, (void)validated.observe(large_observation, 0u), "observation dimension mismatch");
         ARIADNE_TESTING_PROVE(approximate.size() == 1);
         ARIADNE_TESTING_PROVE(validated.size() == 2);
     }
@@ -871,6 +874,10 @@ class Fixture : public Ariadne::Testing::ContextFixture {
         ARIADNE_TESTING_EXPECT_THROWS(std::invalid_argument, (void)Validated(space, domain, {}, range));
         ARIADNE_TESTING_EXPECT_THROWS(std::invalid_argument, (void)Validated(space, domain, evaluate, {}));
         const Approximate approximate(space, domain, point);
+        const Validated validated(space, domain, evaluate, range);
+        ARIADNE_TESTING_EXPECT_THROWS_MESSAGE(std::invalid_argument, (void)approximate.observe(wrong_function, Rational(0)), "observation dimension mismatch");
+        ARIADNE_TESTING_EXPECT_THROWS_MESSAGE(std::invalid_argument, (void)validated.observe(wrong_function, Rational(0)), "observation dimension mismatch");
+        ARIADNE_TESTING_EXPECT_THROWS_MESSAGE(std::invalid_argument, (void)validated.observe(wrong_function, domain), "observation dimension mismatch");
         ARIADNE_TESTING_EXPECT_THROWS(std::invalid_argument, (void)approximate.evaluate_range(wrong_function, Rational(0)));
         const Approximate malformed_point(space, domain, [](const Rational&) {
             return FloatDPApproximationPoint(Vector<FloatDPApproximation>{});
