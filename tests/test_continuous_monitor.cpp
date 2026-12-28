@@ -170,6 +170,35 @@ class Fixture : public Ariadne::Testing::ContextFixture {
         ARIADNE_TESTING_EXPECT_SAME(robustness(strict_at_start, v, Rational(0), coarse), FloatDPBounds(0, dp));
     }
 
+    void test_mp_until_between_grid_points() {
+        using Signal = FunctionalContinuousTimeSignal<ValidatedTag>;
+        const RealVariable x("x");
+        const RealSpace space({x});
+        const MultiplePrecision precision(128u);
+        const Rational delta = pow(Rational(2), Int(-80));
+        const auto point = [=](const Rational& t) -> Signal::SampleValueType {
+            return STLMPState<ValidatedTag>{FloatMPBounds(Rational(1) + delta * t, precision)};
+        };
+        const auto range = [=](const RationalInterval& time) -> Signal::SampleValueType {
+            return STLMPState<ValidatedTag>{FloatMPBounds(Rational(1) + delta * time.lower_bound(),
+                                                          Rational(1) + delta * time.upper_bound(), precision)};
+        };
+        const Signal signal(space, time_range(0, 1), precision, point, range);
+        const auto safe = predicate(RealExpression(x) < Real(Rational(1) + delta));
+        const auto goal = predicate(RealExpression(x) > 1);
+        const auto formula = U(safe, goal, {0, 1});
+        const STLContinuousMonitorOptions coarse(Rational(1)), fine(Rational(1, 2));
+        const auto coarse_margin = std::get<FloatMPBounds>(standard_robustness(formula, signal, Rational(0), coarse));
+        const auto fine_margin = std::get<FloatMPBounds>(standard_robustness(formula, signal, Rational(0), fine));
+        ARIADNE_TESTING_PROVE(coarse_margin.precision() == precision && fine_margin.precision() == precision);
+        ARIADNE_TESTING_PROVE(coarse_margin.lower_raw() == 0 && coarse_margin.upper_raw() == FloatMP(delta, precision));
+        const FloatMP witness_margin(delta / Rational(2), precision);
+        ARIADNE_TESTING_PROVE(fine_margin.lower_raw() == witness_margin && fine_margin.upper_raw() == witness_margin);
+        const auto coarse_evidence = satisfies(formula, signal, Rational(0), coarse);
+        ARIADNE_TESTING_PROVE(!definitely(coarse_evidence) && possibly(coarse_evidence));
+        ARIADNE_TESTING_PROVE(definitely(satisfies(formula, signal, Rational(0), fine)));
+    }
+
     void test_family_uncertainty() {
         RealVariable x("x");
         RealSpace sp({x});
@@ -359,6 +388,7 @@ int main(int argc, char** argv) {
     ARIADNE_TESTING_ADD_TEST(Fixture, test_linear);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_intersample_violation);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_until_between_grid_points);
+    ARIADNE_TESTING_ADD_TEST(Fixture, test_mp_until_between_grid_points);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_family_uncertainty);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_limits);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_query_validation);
