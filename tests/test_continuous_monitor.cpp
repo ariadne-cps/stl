@@ -310,6 +310,28 @@ class Fixture : public Ariadne::Testing::ContextFixture {
         ARIADNE_TESTING_PROVE(cells == 1u);
     }
 
+    void test_cell_short_circuit() {
+        const RealVariable x("x");
+        const RealSpace space({x});
+        SizeType points = 0u, cells = 0u;
+        // The interval oracle gives a tighter enclosure of the same
+        // trajectories than the point oracle.
+        const FunctionalContinuousTimeSignal<ValidatedTag> signal(space, time_range(0, 1), [&points](const Rational&) {
+                                                                      ++points;
+                                                                      return interval_set(-1, 2); }, [&cells](const RationalInterval&) {
+                                                                      ++cells;
+                                                                      return interval_set(1, 2); });
+        const auto goal = predicate(RealExpression(x) >= 1);
+        const STLContinuousMonitorOptions options(Rational(1));
+        ARIADNE_TESTING_PROVE(definitely(satisfies(F(goal, {0, 1}), signal, Rational(0), options)));
+        ARIADNE_TESTING_PROVE(points == 1u && cells == 1u);
+
+        points = 0u;
+        cells = 0u;
+        ARIADNE_TESTING_PROVE(definitely(satisfies(U(truth(), goal, {0, 1}), signal, Rational(0), options)));
+        ARIADNE_TESTING_PROVE(points == 1u && cells == 1u);
+    }
+
     void test_shared_continuous_observation() {
         const RealVariable x("x");
         const RealSpace space({x});
@@ -336,6 +358,7 @@ int main(int argc, char** argv) {
     ARIADNE_TESTING_ADD_TEST(Fixture, test_query_validation);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_partial_validated_horizon);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_short_circuit);
+    ARIADNE_TESTING_ADD_TEST(Fixture, test_cell_short_circuit);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_shared_continuous_observation);
     return ARIADNE_TESTING_RUN_TESTS_WITH_ARGS(argc, argv);
 }
