@@ -590,6 +590,12 @@ class Fixture : public Ariadne::Testing::ContextFixture {
         ARIADNE_TESTING_PROVE(!possibly(satisfies(F(p, {Rational(5, 2), Rational(5, 2)}), steps, 0)));
         ARIADNE_TESTING_EXPECT_THROWS(std::invalid_argument, (void)satisfies(p, steps, Rational(3, 2)));
         ARIADNE_TESTING_PROVE(unknown(satisfies(p, ValidatedSTLSampledSignal(sp), 0)));
+        for (const Rational& outside: {Rational(-1), Rational(2)}) {
+            ARIADNE_TESTING_PROVE(unknown(satisfies(p, sampled, outside)));
+            const auto margin = robustness(p, sampled, outside);
+            ARIADNE_TESTING_PROVE(margin.lower_raw() == -FloatDP::inf(dp));
+            ARIADNE_TESTING_PROVE(margin.upper_raw() == FloatDP::inf(dp));
+        }
     }
 
     void test_until_missing_irregular_samples() {

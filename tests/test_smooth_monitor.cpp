@@ -248,6 +248,9 @@ class Fixture : public Ariadne::Testing::ContextFixture {
         ARIADNE_TESTING_PROVE(trace.size() == 2);
         ARIADNE_TESTING_EXPECT_SAME(trace.at(0), FloatDPBounds(1, dp));
         ARIADNE_TESTING_EXPECT_SAME(trace.at(1), FloatDPBounds(2, dp));
+        const auto incomplete = smooth_robustness_enclosure(F(formula, {0, 3}), signal, 0, STLSmoothSemantics(1));
+        ARIADNE_TESTING_PROVE(incomplete.lower_raw() == -FloatDP::inf(dp));
+        ARIADNE_TESTING_PROVE(incomplete.upper_raw() == FloatDP::inf(dp));
     }
     void test_mp_smooth() {
         const RealVariable x("x");
