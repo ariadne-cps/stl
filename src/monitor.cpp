@@ -406,11 +406,11 @@ class SatisfactionPolicy {
         Value result() const { return _value; }
     };
 
-    static Value prefix_range(const Value& before, const Value& after)
+    static Value prefix_range(const Value&, const Value& after)
         requires Same<P, ValidatedTag>
     {
-        return definitely(after) ? Value(true)
-                                 : (!possibly(before) ? Value(false) : Value(LogicalValue::INDETERMINATE));
+        // A cell is visited only after the preceding point leaves the prefix possible.
+        return definitely(after) ? Value(true) : Value(LogicalValue::INDETERMINATE);
     }
 };
 
@@ -771,9 +771,7 @@ class MonitorEngine {
                 if constexpr (cells) {
                     if (before) {
                         const auto range = _policy.prefix_range(*before, prefix.result());
-                        if (!decisive(range, true)) {
-                            answer.add(binary(range, operand(f.child(1), *candidate_cell), inner_mode, true));
-                        }
+                        answer.add(binary(range, operand(f.child(1), *candidate_cell), inner_mode, true));
                         if (decisive(answer.result(), false)) { return false; }
                         before.reset();
                         candidate_cell.reset();
