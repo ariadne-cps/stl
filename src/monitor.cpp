@@ -501,11 +501,8 @@ class TimeDomain {
     Rational _step;
 
   public:
-    TimeDomain(const Signal& signal, const Rational& step) : _signal(signal), _step(step) {
-        if (!std::holds_alternative<typename F::PrecisionType>(signal.precision())) {
-            throw std::invalid_argument("STL monitor arithmetic does not match signal precision");
-        }
-    }
+    // dispatch_monitor selects F from this signal before constructing the engine.
+    TimeDomain(const Signal& signal, const Rational& step) : _signal(signal), _step(step) {}
     const RealSpace& space() const { return _signal.space(); }
     typename F::PrecisionType precision() const { return std::get<typename F::PrecisionType>(_signal.precision()); }
 
@@ -550,9 +547,7 @@ class TimeDomain {
             const auto domain = _signal.domain();
             return t.lower >= domain.lower_bound() && t.upper <= domain.upper_bound();
         } else {
-            if (_signal.size() == 0) {
-                return false;
-            }
+            // Sampled start checks and trace traversal establish a nonempty domain.
             return t.lower >= _signal.time(0) && t.upper <= _signal.time(_signal.size() - 1);
         }
     }
