@@ -592,6 +592,32 @@ class Fixture : public Ariadne::Testing::ContextFixture {
         ARIADNE_TESTING_PROVE(unknown(satisfies(p, ValidatedSTLSampledSignal(sp), 0)));
     }
 
+    void test_until_missing_irregular_samples() {
+        const RealVariable x("x");
+        ValidatedSTLSampledSignal signal(RealSpace({x}));
+        signal.append(0, {FloatDPBounds(2, dp)});
+        const auto safe = predicate(RealExpression(x) > 0);
+        const auto goal = predicate(RealExpression(x) > 3);
+
+        // The observed prefix caps future witnesses at 2; the observed
+        // witness at zero contributes a margin of -1.
+        const auto including_start = U(safe, goal, {0, 2});
+        const auto including_margin = robustness(including_start, signal, 0);
+        ARIADNE_TESTING_EXPECT_SAME(including_margin, FloatDPBounds(-1, 2, dp));
+        const auto satisfied = satisfies(including_start, signal, 0);
+        ARIADNE_TESTING_PROVE(!definitely(satisfied) && possibly(satisfied));
+
+        // Delaying the first witness beyond the trace also leaves part of
+        // the inclusive prefix unobserved, with no finite lower bound.
+        const auto after_trace = U(safe, goal, {1, 2});
+        const auto after_margin = robustness(after_trace, signal, 0);
+        ARIADNE_TESTING_PROVE(after_margin.lower_raw() == -FloatDP::inf(dp));
+        ARIADNE_TESTING_PROVE(after_margin.upper_raw() == 2);
+        const auto released = robustness(R(!safe, !goal, {1, 2}), signal, 0);
+        ARIADNE_TESTING_PROVE(released.lower_raw() == -2);
+        ARIADNE_TESTING_PROVE(released.upper_raw() == FloatDP::inf(dp));
+    }
+
     void test_mp_qualitative() {
         const RealVariable x("x");
         const RealSpace space({x});
@@ -783,6 +809,7 @@ int main(int argc, char** argv) {
     ARIADNE_TESTING_ADD_TEST(Fixture, test_irregular_and_incomplete);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_validated);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_partial_validated_horizon);
+    ARIADNE_TESTING_ADD_TEST(Fixture, test_until_missing_irregular_samples);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_mp_qualitative);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_mp_standard_robustness);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_observation_errors);
