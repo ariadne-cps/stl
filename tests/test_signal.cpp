@@ -698,6 +698,10 @@ class Fixture : public Ariadne::Testing::ContextFixture {
             rejected = true;
         }
         ARIADNE_TESTING_PROVE(rejected);
+        const MultiplePrecision precision(128u);
+        ARIADNE_TESTING_EXPECT_THROWS_MESSAGE(std::invalid_argument,
+                                              (void)Signal(sp, Integer(2), 3u, precision, typename Signal::NativeEvaluator{}),
+                                              "Missing STL step evaluator");
         SizeType calls = 0;
         const Signal signal(sp, Integer(2), 3, [&evaluator, &calls](const Integer& k) {
             ++calls;
