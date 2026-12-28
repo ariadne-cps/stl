@@ -284,6 +284,34 @@ class Fixture : public Ariadne::Testing::ContextFixture {
         ARIADNE_TESTING_PROVE(dp_signal.empty());
     }
 
+    void test_native_sample_state_contracts() {
+        const RealVariable x("x");
+        const RealSpace space({x});
+        const MultiplePrecision precision(128u);
+        const FloatMP zero(0, precision), one(1, precision);
+        const auto positive_inf = FloatMP::inf(precision);
+        ApproximateSTLSampledSignal approximate(space, precision);
+        ValidatedSTLSampledSignal validated(space, precision);
+        ApproximateSTLSampledSignal dp_signal(space);
+
+        const STLMPState<ApproximateTag> point{FloatMPApproximation(one)};
+        const STLMPState<ApproximateTag> nonfinite{FloatMPApproximation(positive_inf)};
+        ARIADNE_TESTING_EXPECT_THROWS_MESSAGE(std::invalid_argument, dp_signal.append_native(0, point), "numerical precision mismatch");
+        ARIADNE_TESTING_EXPECT_THROWS_MESSAGE(std::invalid_argument, approximate.append_native(0, nonfinite), "point must be finite");
+        ARIADNE_TESTING_PROVE(dp_signal.empty());
+        ARIADNE_TESTING_PROVE(approximate.empty());
+
+        for (const auto& bounds: {FloatMPBounds(-positive_inf, zero), FloatMPBounds(zero, positive_inf), FloatMPBounds(one, zero)}) {
+            const STLMPState<ValidatedTag> state{bounds};
+            ARIADNE_TESTING_EXPECT_THROWS_MESSAGE(std::invalid_argument, validated.append_native(0, state), "interval sample must be finite and ordered");
+            ARIADNE_TESTING_PROVE(validated.empty());
+        }
+        approximate.append_native(0, point);
+        validated.append_native(0, STLMPState<ValidatedTag>{FloatMPBounds(zero, one)});
+        ARIADNE_TESTING_PROVE(approximate.size() == 1u);
+        ARIADNE_TESTING_PROVE(validated.size() == 1u);
+    }
+
     void test_native_discrete_trace() {
         using Approximate = FunctionalDiscreteTimeSignal<ApproximateTag>;
         using Validated = FunctionalDiscreteTimeSignal<ValidatedTag>;
@@ -862,6 +890,7 @@ int main(int argc, char** argv) {
     ARIADNE_TESTING_ADD_TEST(Fixture, test_numerical_precision);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_erased_observation);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_native_sampled_trace);
+    ARIADNE_TESTING_ADD_TEST(Fixture, test_native_sample_state_contracts);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_native_discrete_trace);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_native_continuous_trace);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_times);
