@@ -307,6 +307,14 @@ typename STLSignalTraits<P>::ValueType
     return stl_compact_set(hull);
 }
 
+template<class P>
+typename SampledSignalInterface<P>::ObservationType
+    SampledSignalInterface<P>::observe(const EffectiveScalarMultivariateFunction& f, const RationalInterval& window) const
+    requires Same<P, ValidatedTag>
+{
+    return Detail::stl_observe_sample_window(*this, f, window);
+}
+
 STLObservation<ValidatedTag>
     Detail::stl_observe_sample_window(const SampledSignalInterface<ValidatedTag>& signal,
                                       const EffectiveScalarMultivariateFunction& f, const RationalInterval& time) {

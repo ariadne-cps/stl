@@ -144,10 +144,7 @@ class SampledSignalInterface : public STLSignalPrecision {
      *  without claiming anything about intervening states.
      */
     ObservationType observe(const EffectiveScalarMultivariateFunction& f, const RationalInterval& window) const
-        requires Same<P, ValidatedTag>
-    {
-        return Detail::stl_observe_sample_window(*this, f, window);
-    }
+        requires Same<P, ValidatedTag>;
     /** @brief Optional native state access; an observation-only producer may reject it. */
     SampleValueType sample_value(SizeType) const;
     /** @brief Ordered observed state variables. */
