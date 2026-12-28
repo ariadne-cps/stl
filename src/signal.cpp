@@ -235,6 +235,13 @@ typename SampledSignalInterface<P>::SampleValueType
 }
 
 template<class P>
+typename SampledSignalInterface<P>::SampleValueType
+    SampledSignalInterface<P>::sample_value_impl(SizeType i) const {
+    stl_require_dp(precision());
+    return SampleValueType(std::in_place_type<ValueType>, value(i));
+}
+
+template<class P>
 void SampledSignalInterface<P>::check_sample_value(const SampleValueType& result) const {
     check_signal_state<P>(result, dimension(), precision());
 }

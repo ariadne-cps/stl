@@ -125,10 +125,7 @@ class SampledSignalInterface : public STLSignalPrecision {
   protected:
     explicit SampledSignalInterface(STLPrecision precision = dp) : STLSignalPrecision(precision) {}
     /** @brief Native state provider; existing DP producers retain their geometry. */
-    virtual SampleValueType sample_value_impl(SizeType i) const {
-        stl_require_dp(precision());
-        return SampleValueType(std::in_place_type<ValueType>, value(i));
-    }
+    virtual SampleValueType sample_value_impl(SizeType i) const;
     /** @brief Check a state provider's dimension, representation and precision. */
     void check_sample_value(const SampleValueType&) const;
     /** @brief Default observation: existing DP oracle or native MP state.

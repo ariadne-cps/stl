@@ -831,6 +831,10 @@ class Fixture : public Ariadne::Testing::ContextFixture {
         const auto wrong_dimension = stl_compact_set(FloatDPExactBox(0));
         const ValidatedEuclideanCompactSet wrong_box(ReportedDimensionSet(wrong_dimension, 1));
         const RationalInterval window(Rational(0), Rational(1));
+        const SampledSetOracle legacy(space, {set});
+        const auto legacy_state = legacy.sample_value(0u);
+        const auto& legacy_set = std::get<ValidatedEuclideanCompactSet>(legacy_state);
+        ARIADNE_TESTING_EXPECT_SAME(stl_observation_range(f, legacy_set), FloatDPBounds(0, 1, dp));
         const SampledSetOracle first_bad(space, {wrong_dimension, set});
         const SampledSetOracle next_bad(space, {set, wrong_dimension});
         const SampledSetOracle first_box_bad(space, {wrong_box, set});
@@ -875,6 +879,10 @@ class Fixture : public Ariadne::Testing::ContextFixture {
         ARIADNE_TESTING_EXPECT_THROWS(std::invalid_argument, (void)Validated(space, domain, evaluate, {}));
         const Approximate approximate(space, domain, point);
         const Validated validated(space, domain, evaluate, range);
+        const ContinuousSetOracle legacy(space, good_set);
+        const auto legacy_state = legacy.state_at(Rational(0));
+        const auto& legacy_set = std::get<ValidatedEuclideanCompactSet>(legacy_state);
+        ARIADNE_TESTING_EXPECT_SAME(stl_observation_range(f, legacy_set), FloatDPBounds(0, 1, dp));
         ARIADNE_TESTING_EXPECT_THROWS_MESSAGE(std::invalid_argument, (void)approximate.observe(wrong_function, Rational(0)), "observation dimension mismatch");
         ARIADNE_TESTING_EXPECT_THROWS_MESSAGE(std::invalid_argument, (void)validated.observe(wrong_function, Rational(0)), "observation dimension mismatch");
         ARIADNE_TESTING_EXPECT_THROWS_MESSAGE(std::invalid_argument, (void)validated.observe(wrong_function, domain), "observation dimension mismatch");

@@ -225,6 +225,11 @@ class Fixture : public Ariadne::Testing::ContextFixture {
         const RationalInterval unbounded_below(-positive_inf, Rational(1)), unbounded_above(Rational(0), positive_inf);
         const RationalInterval reversed(Rational(1), Rational(0));
         const FunctionalContinuousTimeSignal<ValidatedTag> validated(space, domain, [](const Rational& t) { return interval_set(t, t); }, [](const RationalInterval& t) { return interval_set(t.lower_bound(), t.upper_bound()); });
+        const ContinuousDomainOracle legacy(space, domain);
+        const auto legacy_state = legacy.state_at(Rational(1, 2));
+        const auto& legacy_point = std::get<FloatDPApproximationPoint>(legacy_state);
+        ARIADNE_TESTING_PROVE(legacy_point.dimension() == 1u);
+        ARIADNE_TESTING_PROVE(legacy_point[0].raw() == FloatDP(0.5_x, dp));
         for (const auto& invalid: {unbounded_below, unbounded_above, reversed}) {
             ARIADNE_TESTING_EXPECT_THROWS_MESSAGE(std::invalid_argument, (void)robustness(formula, validated, invalid), "Invalid STL monitoring time");
             const ContinuousDomainOracle oracle(space, invalid);
