@@ -27,6 +27,7 @@
 
 #include <cmath>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 #include "ariadne-stl.hpp"
@@ -292,7 +293,7 @@ class Fixture : public Ariadne::Testing::ContextFixture {
             v.append_native(2, STLMPState<ValidatedTag>{FloatMPBounds(above, above, pr)});
             v.append_native(4, STLMPState<ValidatedTag>{FloatMPBounds(below, below, pr)});
             const auto q = smooth_robustness_gradient(quadratic || quadratic, a, 2, STLSmoothSemantics(1));
-            const auto qv = smooth_robustness_gradient(!quadratic, v, 2, STLSmoothSemantics(1));
+            auto qv = smooth_robustness_gradient(!quadratic, v, 2, STLSmoothSemantics(1));
             const auto& qa = std::get<AG::Entries<FloatMP>>(q.values());
             const auto& qb = std::get<VG::Entries<FloatMP>>(qv.values());
             const FloatMP derivative(Rational(2) * above, pr);
@@ -301,6 +302,8 @@ class Fixture : public Ariadne::Testing::ContextFixture {
             ARIADNE_TESTING_PROVE(qa.at(0).second.get(0).raw() == derivative);
             ARIADNE_TESTING_PROVE(qb.at(0).second.get(0).lower_raw() == -derivative);
             ARIADNE_TESTING_PROVE(qb.at(0).second.get(0).upper_raw() == -derivative);
+            const auto detached_precision = std::move(qv).precision();
+            ARIADNE_TESTING_PROVE(std::get<MultiplePrecision>(detached_precision) == pr);
             for (const auto& formula: {F(atom, {0, 2}), G(atom, {0, 2})}) {
                 const bool maximum = formula.kind() == STLFormulaKind::Eventually;
                 const auto approximate = smooth_robustness_gradient(formula, a, 2, semantics);

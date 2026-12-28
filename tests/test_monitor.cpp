@@ -691,6 +691,14 @@ class Fixture : public Ariadne::Testing::ContextFixture {
         ARIADNE_TESTING_EXPECT_SAME(dp_margin, robustness(positive, d, 0));
     }
 
+    void test_robustness_trace_precision_contract() {
+        using Trace = STLRobustnessTrace<ValidatedTag>;
+        const MultiplePrecision precision(128u), other_precision(256u);
+        const std::vector<FloatMPBounds> values{FloatMPBounds(1, precision)};
+        ARIADNE_TESTING_EXPECT_THROWS_MESSAGE(std::invalid_argument, (void)Trace(dp, values), "robustness trace precision mismatch");
+        ARIADNE_TESTING_EXPECT_THROWS_MESSAGE(std::invalid_argument, (void)Trace(other_precision, values), "numerical precision mismatch");
+    }
+
     void test_observation_errors() {
         const RealVariable x("x");
         const RealSpace space({x});
@@ -739,6 +747,7 @@ int main(int argc, char** argv) {
     ARIADNE_TESTING_ADD_TEST(Fixture, test_mp_qualitative);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_mp_standard_robustness);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_observation_errors);
+    ARIADNE_TESTING_ADD_TEST(Fixture, test_robustness_trace_precision_contract);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_nonfinite_gradients);
     return ARIADNE_TESTING_RUN_TESTS_WITH_ARGS(argc, argv);
 }
