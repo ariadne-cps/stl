@@ -162,6 +162,12 @@ class Fixture : public Ariadne::Testing::ContextFixture {
         ARIADNE_TESTING_EXPECT_SAME(robustness(f, v, Rational(0), fine), FloatDPBounds(Rational(1, 2), dp));
         ARIADNE_TESTING_PROVE(definitely(satisfies(f, v, Rational(0), fine)));
         ARIADNE_TESTING_EXPECT_SAME(robustness(R(!safe, !goal, {0, 1}), v, Rational(0), coarse), FloatDPBounds(-1, 0, dp));
+
+        // The inclusive prefix already violates the strict constraint at
+        // the start. Its zero margin is still the best possible witness.
+        const auto strict_at_start = U(predicate(RealExpression(x) < 0), truth(), {0, 1});
+        ARIADNE_TESTING_PROVE(!possibly(satisfies(strict_at_start, v, Rational(0), coarse)));
+        ARIADNE_TESTING_EXPECT_SAME(robustness(strict_at_start, v, Rational(0), coarse), FloatDPBounds(0, dp));
     }
 
     void test_family_uncertainty() {
