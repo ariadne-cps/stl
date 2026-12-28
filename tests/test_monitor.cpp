@@ -39,7 +39,11 @@ namespace {
 template<class P>
 class ObservationSignal final : public BasicSTLSampledSignal<P> {
     using ScalarType = typename BasicSTLSampledSignal<P>::ScalarType;
-    ScalarType _observation;
+    using MPScalarType = typename STLNumericTraits<P, FloatMP>::ScalarType;
+    STLObservation<P> _observation;
+
+  protected:
+    STLObservation<P> observe_impl(const EffectiveScalarMultivariateFunction&, SizeType) const override { return _observation; }
 
   public:
     ObservationSignal(const RealSpace& space, const ScalarType& observation)
@@ -47,7 +51,10 @@ class ObservationSignal final : public BasicSTLSampledSignal<P> {
         this->append(0, {ScalarType(0, dp)});
     }
 
-    ScalarType evaluate_range(const EffectiveScalarMultivariateFunction&, SizeType) const override { return _observation; }
+    ObservationSignal(const RealSpace& space, const MPScalarType& observation)
+        : BasicSTLSampledSignal<P>(space, observation.precision()), _observation(observation) {
+        this->append_native(0, STLMPState<P>{MPScalarType(0, observation.precision())});
+    }
 };
 
 template<class Signal>
@@ -785,6 +792,24 @@ class Fixture : public Ariadne::Testing::ContextFixture {
         }
     }
 
+    void test_mp_observation_errors() {
+        const RealVariable x("x");
+        const RealSpace space({x});
+        const auto atom = predicate(RealExpression(x) >= 0);
+        const MultiplePrecision precision(128u);
+        const auto nan = FloatMP::nan(precision);
+        const FloatMP zero(0, precision), one(1, precision);
+        const STLSmoothSemantics smooth(1);
+        const ObservationSignal<ApproximateTag> approximate(space, FloatMPApproximation(nan));
+        ARIADNE_TESTING_EXPECT_THROWS_MESSAGE(std::domain_error, (void)satisfies(atom, approximate, 0), "Undefined STL predicate value");
+        ARIADNE_TESTING_EXPECT_THROWS_MESSAGE(std::domain_error, (void)smooth_robustness(atom, approximate, 0, smooth), "Undefined STL smooth robustness");
+        for (const auto& invalid: {FloatMPBounds(nan, zero), FloatMPBounds(zero, nan), FloatMPBounds(one, zero)}) {
+            const ObservationSignal<ValidatedTag> validated(space, invalid);
+            ARIADNE_TESTING_EXPECT_THROWS_MESSAGE(std::domain_error, (void)satisfies(atom, validated, 0), "Undefined STL predicate enclosure");
+            ARIADNE_TESTING_EXPECT_THROWS_MESSAGE(std::domain_error, (void)smooth_robustness(atom, validated, 0, smooth), "Undefined STL smooth robustness enclosure");
+        }
+    }
+
     void test_nonfinite_gradients() {
         const RealVariable x("x");
         const RealSpace space({x});
@@ -819,6 +844,7 @@ int main(int argc, char** argv) {
     ARIADNE_TESTING_ADD_TEST(Fixture, test_mp_qualitative);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_mp_standard_robustness);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_observation_errors);
+    ARIADNE_TESTING_ADD_TEST(Fixture, test_mp_observation_errors);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_robustness_trace_precision_contract);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_nonfinite_gradients);
     return ARIADNE_TESTING_RUN_TESTS_WITH_ARGS(argc, argv);
