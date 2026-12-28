@@ -101,6 +101,19 @@ class UnresolvedSampledCandidate final
     SignalHandle certify() const override { return {}; }
 };
 
+class CompleteSampledCover final : public SampledSignalFamilyInterface {
+    const SignalType& _piece;
+
+  public:
+    explicit CompleteSampledCover(const SignalType& piece)
+        : SampledSignalFamilyInterface(piece.precision()), _piece(piece) {}
+    bool visit_cover(const CoverVisitor& visit) const override {
+        // Visiting the last piece completes the cover even if the visitor can stop.
+        (void)visit(_piece);
+        return true;
+    }
+};
+
 } // namespace
 
 class Fixture : public Ariadne::Testing::ContextFixture {
@@ -205,6 +218,16 @@ class Fixture : public Ariadne::Testing::ContextFixture {
         family.candidates = {std::make_shared<UnresolvedSampledCandidate>()};
         ARIADNE_TESTING_PROVE(unknown(exists(atom, family, 0)));
         ARIADNE_TESTING_PROVE(!find_signal_witness(atom, family, 0));
+    }
+
+    void test_complete_cover_without_witness() {
+        const RealVariable x("x");
+        ValidatedSTLSampledSignal signal(RealSpace({x}));
+        signal.append(0, {FloatDPBounds(-1, 1, dp)});
+        const CompleteSampledCover family(signal);
+        const auto mixed = exists(predicate(RealExpression(x) >= 0), family, 0);
+        ARIADNE_TESTING_PROVE(!definitely(mixed) && possibly(mixed));
+        ARIADNE_TESTING_PROVE(!possibly(exists(predicate(RealExpression(x) > 1), family, 0)));
     }
 
     void test_invalid_family_evidence() {
@@ -830,6 +853,7 @@ int main(int argc, char** argv) {
     ARIADNE_TESTING_ADD_TEST(Fixture, test_classical);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_quantified_signal_families);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_missing_family_evidence);
+    ARIADNE_TESTING_ADD_TEST(Fixture, test_complete_cover_without_witness);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_invalid_family_evidence);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_unrestricted_monitor_defaults);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_quantified_time_domains);
