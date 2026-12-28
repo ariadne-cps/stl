@@ -88,6 +88,12 @@ class TestSignalFamily final : public SignalFamilyInterface<Signal> {
     }
 };
 
+class UnresolvedSampledCandidate final
+    : public SignalWitnessCandidateInterface<SampledSignalInterface<ValidatedTag>> {
+  public:
+    SignalHandle certify() const override { return {}; }
+};
+
 } // namespace
 
 class Fixture : public Ariadne::Testing::ContextFixture {
@@ -174,6 +180,37 @@ class Fixture : public Ariadne::Testing::ContextFixture {
         family.candidates = {witness_right};
         ARIADNE_TESTING_PROVE(unknown(exists(atom, family, 0)));
         ARIADNE_TESTING_PROVE(!possibly(all(atom, family, 0)));
+    }
+
+    void test_missing_family_evidence() {
+        using Signal = SampledSignalInterface<ValidatedTag>;
+        const RealVariable x("x");
+        const auto atom = predicate(RealExpression(x) >= 0);
+        const auto unknown = [](const ValidatedKleenean& result) {
+            return !definitely(result) && possibly(result);
+        };
+        const SampledSignalFamilyInterface default_family;
+        ARIADNE_TESTING_PROVE(unknown(exists(atom, default_family, 0)));
+        ARIADNE_TESTING_PROVE(unknown(all(atom, default_family, 0)));
+        ARIADNE_TESTING_PROVE(!find_signal_witness(atom, default_family, 0));
+
+        TestSignalFamily<Signal> family;
+        family.candidates = {std::make_shared<UnresolvedSampledCandidate>()};
+        ARIADNE_TESTING_PROVE(unknown(exists(atom, family, 0)));
+        ARIADNE_TESTING_PROVE(!find_signal_witness(atom, family, 0));
+    }
+
+    void test_invalid_family_evidence() {
+        using Signal = SampledSignalInterface<ValidatedTag>;
+        const RealVariable x("x");
+        const auto atom = predicate(RealExpression(x) >= 0);
+        const SampledSignalFamilyInterface family;
+        ARIADNE_TESTING_EXPECT_THROWS_MESSAGE(std::invalid_argument, (void)exists(atom, family, Rational::inf()),
+                                              "family query requires a finite time");
+        TestSignalFamily<Signal> malformed;
+        malformed.candidates = {nullptr};
+        ARIADNE_TESTING_EXPECT_THROWS_MESSAGE(std::invalid_argument, (void)find_signal_witness(atom, malformed, 0),
+                                              "Null STL witness candidate");
     }
 
     void test_unrestricted_monitor_defaults() {
@@ -735,6 +772,8 @@ int main(int argc, char** argv) {
     ARIADNE_TESTING_SUITE("test_monitor");
     ARIADNE_TESTING_ADD_TEST(Fixture, test_classical);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_quantified_signal_families);
+    ARIADNE_TESTING_ADD_TEST(Fixture, test_missing_family_evidence);
+    ARIADNE_TESTING_ADD_TEST(Fixture, test_invalid_family_evidence);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_unrestricted_monitor_defaults);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_quantified_time_domains);
     ARIADNE_TESTING_ADD_TEST(Fixture, test_mp_family_precision);
